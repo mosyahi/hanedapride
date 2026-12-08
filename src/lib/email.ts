@@ -1,5 +1,6 @@
 import { Resend } from "resend";
-import type { PurchaseOrder } from "./types";
+import { renderEmailTemplate } from "./emailTemplate";
+import type { AppSettings, PurchaseOrder } from "./types";
 
 export interface EmailReminderResult {
   status: "sent" | "simulated" | "failed";
@@ -9,34 +10,22 @@ export interface EmailReminderResult {
   mailtoUrl: string;
 }
 
-export function buildReminderEmailContent(po: PurchaseOrder) {
-  const subject = `Follow Up Kedatangan PO ${po.po_number} - ${po.supplier_name}`;
-  const bodyText = [
-    `Halo Tim ${po.supplier_name},`,
-    "",
-    `Izin follow up untuk pesanan berikut yang belum tercatat masuk (Receiving Input / masih outstanding):`,
-    `- Nomor PO: ${po.po_number}`,
-    `- Barang / Catatan: ${po.item_summary || "-"}`,
-    `- Estimasi Kedatangan (ETA): ${po.eta_date}`,
-    "",
-    `Mohon bantuannya untuk update jadwal kedatangan atau nomor resi pengiriman terbaru ya.`,
-    "",
-    `Terima kasih banyak.`,
-  ].join("\n");
-
-  const mailtoUrl = `mailto:${encodeURIComponent(
-    po.supplier_email
-  )}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(
-    bodyText
-  )}`;
-
-  return { subject, bodyText, mailtoUrl };
-}
-
 export async function sendReminderEmail(
-  po: PurchaseOrder
+  po: PurchaseOrder,
+  settings?: Partial<AppSettings>
 ): Promise<EmailReminderResult> {
-  const { subject, bodyText, mailtoUrl } = buildReminderEmailContent(po);
+  const { subject, bodyText, mailtoUrl } = renderEmailTemplate(po, settings);
+
+  if (!po.supplier_email?.trim()) {
+    return {
+      status: "failed",
+      message: "Email supplier belum diisi pada PO ini.",
+      subject,
+      bodyText,
+      mailtoUrl,
+    };
+  }
+
   const apiKey = process.env.RESEND_API_KEY;
   const fromEmail =
     process.env.RESEND_FROM_EMAIL || "POTrack <onboarding@resend.dev>";
@@ -46,7 +35,7 @@ export async function sendReminderEmail(
     return {
       status: "simulated",
       message:
-        "Mode simulasi (RESEND_API_KEY belum diisi). Pengingat dicatat & siap kirim via email.",
+        "Mode simulasi (RESEND_API_KEY belum diisi). Pengingat dicatat & siap kirim via Outlook/Gmail.",
       subject,
       bodyText,
       mailtoUrl,
@@ -84,7 +73,9 @@ export async function sendReminderEmail(
     return {
       status: "failed",
       message:
-        err instanceof Error ? err.message : "Terjadi kesalahan saat kirim email.",
+        err instanceof Error
+          ? err.message
+          : "Terjadi kesalahan saat kirim email.",
       subject,
       bodyText,
       mailtoUrl,

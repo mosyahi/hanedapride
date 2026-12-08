@@ -19,6 +19,7 @@ export async function PATCH(
       supplier_name?: string;
       supplier_email?: string;
       supplier_phone?: string | null;
+      project_info?: string;
       item_summary?: string;
       eta_date?: string;
       ri_status?: RIStatus;

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import {
   createPurchaseOrder,
+  getAppSettings,
   isSupabaseConfigured,
   listPurchaseOrders,
   listReminderLogs,
@@ -14,13 +15,15 @@ export async function GET() {
   }
 
   try {
-    const [pos, logs] = await Promise.all([
+    const [pos, logs, settings] = await Promise.all([
       listPurchaseOrders(),
-      listReminderLogs(20),
+      listReminderLogs(30),
+      getAppSettings(),
     ]);
     return NextResponse.json({
       pos,
       logs,
+      settings,
       storage: isSupabaseConfigured() ? "supabase" : "local",
     });
   } catch (err) {
@@ -46,6 +49,7 @@ export async function POST(request: Request) {
       supplier_name?: string;
       supplier_email?: string;
       supplier_phone?: string;
+      project_info?: string;
       item_summary?: string;
       eta_date?: string;
       auto_remind?: boolean;
@@ -54,13 +58,12 @@ export async function POST(request: Request) {
     if (
       !body.po_number?.trim() ||
       !body.supplier_name?.trim() ||
-      !body.supplier_email?.trim() ||
       !body.eta_date?.trim()
     ) {
       return NextResponse.json(
         {
           error:
-            "No. PO, Nama Supplier, Email Supplier, dan Estimasi Kedatangan (ETA) wajib diisi.",
+            "No. PO, Nama Supplier, dan Estimasi Kedatangan (ETA) wajib diisi.",
         },
         { status: 400 }
       );
@@ -69,8 +72,9 @@ export async function POST(request: Request) {
     const po = await createPurchaseOrder({
       po_number: body.po_number,
       supplier_name: body.supplier_name,
-      supplier_email: body.supplier_email,
+      supplier_email: body.supplier_email || "",
       supplier_phone: body.supplier_phone || null,
+      project_info: body.project_info || "",
       item_summary: body.item_summary || "",
       eta_date: body.eta_date,
       auto_remind: body.auto_remind ?? true,

@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import {
+  getAppSettings,
   isSupabaseConfigured,
   listPurchaseOrders,
   listReminderLogs,
@@ -15,9 +16,10 @@ export default async function DashboardPage() {
     redirect("/");
   }
 
-  const [pos, logs] = await Promise.all([
+  const [pos, logs, settings] = await Promise.all([
     listPurchaseOrders(),
     listReminderLogs(30),
+    getAppSettings(),
   ]);
 
   return (
@@ -25,6 +27,7 @@ export default async function DashboardPage() {
       user={session}
       initialPOs={pos}
       initialLogs={logs}
+      initialSettings={settings}
       storageMode={isSupabaseConfigured() ? "supabase" : "local"}
       emailConfigured={Boolean(process.env.RESEND_API_KEY)}
       notifyEmail={process.env.NOTIFY_EMAIL || null}

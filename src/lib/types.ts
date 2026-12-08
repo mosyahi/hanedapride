@@ -6,6 +6,7 @@ export interface PurchaseOrder {
   supplier_name: string;
   supplier_email: string;
   supplier_phone: string | null;
+  project_info: string;
   item_summary: string;
   eta_date: string; // YYYY-MM-DD
   ri_status: RIStatus;
@@ -31,8 +32,28 @@ export interface ReminderLog {
   sent_at: string;
 }
 
+export interface AppSettings {
+  auto_remind_enabled: boolean;
+  email_subject_template: string;
+  email_body_template: string;
+  updated_at: string;
+}
+
 export interface SessionUser {
   username: string;
   displayName: string;
   role: string;
+}
+
+export interface ParsedExcelPO {
+  po_number: string;
+  supplier_name: string;
+  supplier_email: string;
+  supplier_phone: string;
+  project_info: string;
+  item_summary: string;
+  eta_date: string;
+  part_count: number;
+  total_outstanding_qty: number;
+  source_file: string;
 }

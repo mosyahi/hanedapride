@@ -14,6 +14,7 @@ import {
   Download,
   Edit3,
   ExternalLink,
+  FileSpreadsheet,
   FileText,
   LayoutDashboard,
   LogOut,
@@ -23,6 +24,8 @@ import {
   PackageCheck,
   Plus,
   RefreshCw,
+  RotateCcw,
+  Save,
   Search,
   Settings,
   ShieldCheck,
@@ -31,12 +34,24 @@ import {
   Undo2,
   X,
 } from "lucide-react";
-import type { PurchaseOrder, ReminderLog, SessionUser } from "@/lib/types";
+import {
+  DEFAULT_EMAIL_BODY_TEMPLATE,
+  DEFAULT_EMAIL_SUBJECT_TEMPLATE,
+} from "@/lib/emailTemplate";
+import type {
+  AppSettings,
+  PurchaseOrder,
+  ReminderLog,
+  SessionUser,
+} from "@/lib/types";
+import ImportExcelModal from "./ImportExcelModal";
+import EmailChooserModal from "./EmailChooserModal";
 
 interface Props {
   user: SessionUser;
   initialPOs: PurchaseOrder[];
   initialLogs: ReminderLog[];
+  initialSettings: AppSettings;
   storageMode: "supabase" | "local";
   emailConfigured: boolean;
   notifyEmail: string | null;
@@ -51,6 +66,7 @@ interface POFormState {
   supplier_name: string;
   supplier_email: string;
   supplier_phone: string;
+  project_info: string;
   item_summary: string;
   eta_date: string;
   ri_number: string;
@@ -113,9 +129,7 @@ function formatDateTimeID(iso: string): string {
 }
 
 function getInitials(name: string): string {
-  const cleaned = name
-    .replace(/^(PT|CV|UD|TB)\.?\s+/i, "")
-    .trim();
+  const cleaned = name.replace(/^(PT|CV|UD|TB)\.?\s+/i, "").trim();
   const words = cleaned.split(/\s+/).filter(Boolean);
   if (words.length >= 2) {
     return `${words[0][0]}${words[1][0]}`.toUpperCase();
@@ -136,10 +150,19 @@ function buildWhatsAppUrl(po: PurchaseOrder): string | null {
   return `https://wa.me/${cleaned}?text=${encodeURIComponent(text)}`;
 }
 
+const TEMPLATE_PLACEHOLDERS = [
+  "{po_number}",
+  "{supplier_name}",
+  "{eta_date}",
+  "{item_summary}",
+  "{project}",
+];
+
 export default function DashboardClient({
   user,
   initialPOs,
   initialLogs,
+  initialSettings,
   storageMode,
   emailConfigured,
   notifyEmail,
@@ -149,6 +172,15 @@ export default function DashboardClient({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pos, setPos] = useState<PurchaseOrder[]>(initialPOs);
   const [logs, setLogs] = useState<ReminderLog[]>(initialLogs);
+  const [settings, setSettings] = useState<AppSettings>(initialSettings);
+
+  // Template editor draft state
+  const [tplSubject, setTplSubject] = useState(
+    initialSettings.email_subject_template
+  );
+  const [tplBody, setTplBody] = useState(initialSettings.email_body_template);
+  const [savingSettings, setSavingSettings] = useState(false);
+
   const [filter, setFilter] = useState<FilterMode>("outstanding");
   const [search, setSearch] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -159,6 +191,11 @@ export default function DashboardClient({
     mailtoUrl?: string;
   } | null>(null);
 
+  const [importOpen, setImportOpen] = useState(false);
+  const [emailTargetPO, setEmailTargetPO] = useState<PurchaseOrder | null>(
+    null
+  );
+
   const [modalOpen, setModalOpen] = useState(false);
   const [savingForm, setSavingForm] = useState(false);
   const [emailPaste, setEmailPaste] = useState("");
@@ -167,6 +204,7 @@ export default function DashboardClient({
     supplier_name: "",
     supplier_email: "",
     supplier_phone: "",
+    project_info: "",
     item_summary: "",
     eta_date: getTodayYMD(),
     ri_number: "",
@@ -238,7 +276,7 @@ export default function DashboardClient({
       }
       if (q) {
         const hay =
-          `${po.po_number} ${po.supplier_name} ${po.supplier_email} ${po.item_summary} ${po.ri_number || ""}`.toLowerCase();
+          `${po.po_number} ${po.supplier_name} ${po.supplier_email} ${po.project_info || ""} ${po.item_summary} ${po.ri_number || ""}`.toLowerCase();
         return hay.includes(q);
       }
       return true;
@@ -268,6 +306,9 @@ export default function DashboardClient({
         if (isOut) existing.outstandingPO += 1;
         else existing.receivedPO += 1;
         if (isOver) existing.overduePO += 1;
+        if (!existing.email && po.supplier_email) {
+          existing.email = po.supplier_email;
+        }
         if (!existing.phone && po.supplier_phone) {
           existing.phone = po.supplier_phone;
         }
@@ -298,15 +339,92 @@ export default function DashboardClient({
       const data = (await res.json()) as {
         pos: PurchaseOrder[];
         logs: ReminderLog[];
+        settings?: AppSettings;
       };
       setPos(data.pos);
       setLogs(data.logs);
+      if (data.settings) {
+        setSettings(data.settings);
+      }
     }
+  }
+
+  async function handleToggleAutoRemind() {
+    setSavingSettings(true);
+    setToast(null);
+    const nextVal = !settings.auto_remind_enabled;
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ auto_remind_enabled: nextVal }),
+      });
+      const data = (await res.json()) as {
+        settings?: AppSettings;
+        error?: string;
+      };
+      if (!res.ok) {
+        setToast({
+          type: "error",
+          text: data.error || "Gagal mengubah pengaturan.",
+        });
+        return;
+      }
+      if (data.settings) setSettings(data.settings);
+      setToast({
+        type: "success",
+        text: nextVal
+          ? "Email otomatis harian diaktifkan (ON)."
+          : "Email otomatis harian dimatikan (OFF — kirim manual via Outlook/Gmail).",
+      });
+    } finally {
+      setSavingSettings(false);
+    }
+  }
+
+  async function handleSaveTemplate(e: FormEvent) {
+    e.preventDefault();
+    setSavingSettings(true);
+    setToast(null);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email_subject_template: tplSubject,
+          email_body_template: tplBody,
+        }),
+      });
+      const data = (await res.json()) as {
+        settings?: AppSettings;
+        error?: string;
+      };
+      if (!res.ok) {
+        setToast({
+          type: "error",
+          text: data.error || "Gagal menyimpan template email.",
+        });
+        return;
+      }
+      if (data.settings) setSettings(data.settings);
+      setToast({
+        type: "success",
+        text: "Template email berhasil disimpan ke Supabase.",
+      });
+    } finally {
+      setSavingSettings(false);
+    }
+  }
+
+  function handleResetTemplate() {
+    setTplSubject(DEFAULT_EMAIL_SUBJECT_TEMPLATE);
+    setTplBody(DEFAULT_EMAIL_BODY_TEMPLATE);
   }
 
   function handleExportCSV() {
     const header = [
       "No PO",
+      "Project",
       "Supplier",
       "Email Supplier",
       "WhatsApp",
@@ -317,6 +435,7 @@ export default function DashboardClient({
     ];
     const rows = pos.map((po) => [
       po.po_number,
+      po.project_info || "",
       po.supplier_name,
       po.supplier_email,
       po.supplier_phone || "",
@@ -352,6 +471,7 @@ export default function DashboardClient({
       supplier_name: "",
       supplier_email: "",
       supplier_phone: "",
+      project_info: "",
       item_summary: "",
       eta_date: getTodayYMD(),
       ri_number: "",
@@ -366,8 +486,9 @@ export default function DashboardClient({
       id: po.id,
       po_number: po.po_number,
       supplier_name: po.supplier_name,
-      supplier_email: po.supplier_email,
+      supplier_email: po.supplier_email || "",
       supplier_phone: po.supplier_phone || "",
+      project_info: po.project_info || "",
       item_summary: po.item_summary || "",
       eta_date: po.eta_date,
       ri_number: po.ri_number || "",
@@ -428,6 +549,7 @@ export default function DashboardClient({
           supplier_name: form.supplier_name,
           supplier_email: form.supplier_email,
           supplier_phone: form.supplier_phone || null,
+          project_info: form.project_info,
           item_summary: form.item_summary,
           eta_date: form.eta_date,
           ri_number: form.ri_number || null,
@@ -493,50 +615,6 @@ export default function DashboardClient({
     }
   }
 
-  async function handleSendReminder(po: PurchaseOrder) {
-    setBusyId(po.id);
-    setToast(null);
-
-    try {
-      const res = await fetch(`/api/pos/${po.id}/remind`, {
-        method: "POST",
-      });
-      const data = (await res.json()) as {
-        error?: string;
-        result?: {
-          status: "sent" | "simulated" | "failed";
-          message: string;
-          mailtoUrl: string;
-        };
-      };
-
-      if (!res.ok) {
-        setToast({
-          type: "error",
-          text: data.error || "Gagal mengirim pengingat.",
-        });
-        return;
-      }
-
-      await refreshData();
-      if (data.result) {
-        setToast({
-          type:
-            data.result.status === "sent"
-              ? "success"
-              : data.result.status === "simulated"
-              ? "info"
-              : "error",
-          text: data.result.message,
-          mailtoUrl:
-            data.result.status !== "sent" ? data.result.mailtoUrl : undefined,
-        });
-      }
-    } finally {
-      setBusyId(null);
-    }
-  }
-
   async function handleDeletePO(po: PurchaseOrder) {
     if (!window.confirm(`Hapus PO ${po.po_number} (${po.supplier_name})?`)) {
       return;
@@ -559,6 +637,8 @@ export default function DashboardClient({
     try {
       const res = await fetch("/api/cron/remind", { method: "POST" });
       const data = (await res.json()) as {
+        skipped?: boolean;
+        reason?: string;
         reminded?: number;
         checked?: number;
         error?: string;
@@ -567,6 +647,15 @@ export default function DashboardClient({
         setToast({
           type: "error",
           text: data.error || "Gagal menjalankan cek otomatis.",
+        });
+        return;
+      }
+      if (data.skipped) {
+        setToast({
+          type: "info",
+          text:
+            data.reason ||
+            "Email otomatis sedang OFF. Aktifkan dulu jika ingin kirim otomatis.",
         });
         return;
       }
@@ -599,7 +688,7 @@ export default function DashboardClient({
     { id: "suppliers", label: "Supplier", icon: Building2 },
     {
       id: "reminders",
-      label: "Pengingat Email",
+      label: "Email & Template",
       icon: Mail,
       badge: stats.needFollowUp > 0 ? stats.needFollowUp : undefined,
     },
@@ -620,12 +709,12 @@ export default function DashboardClient({
       subtitle: "Daftar kontak supplier dan rekap PO outstanding.",
     },
     reminders: {
-      title: "Pengingat Email Otomatis",
-      subtitle: "Riwayat pengiriman email dan preview template pengingat.",
+      title: "Email & Template Follow-up",
+      subtitle: "Atur format template email fleksibel dan pantau riwayat kirim.",
     },
     settings: {
       title: "Pengaturan & Integrasi",
-      subtitle: "Status database Supabase, email Resend, dan jadwal cron.",
+      subtitle: "Toggle email otomatis, status Supabase, dan akun terdaftar.",
     },
   };
 
@@ -683,7 +772,6 @@ export default function DashboardClient({
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        {/* Subtle top ambient light */}
         <div className="pointer-events-none absolute -left-16 -top-16 h-48 w-48 rounded-full bg-indigo-600/20 blur-3xl" />
 
         {/* Brand Header */}
@@ -781,16 +869,16 @@ export default function DashboardClient({
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-slate-400">Email Auto</span>
+              <span className="text-slate-400">Auto-Email</span>
               <span className="inline-flex items-center gap-1.5 font-medium text-slate-200">
                 <span
                   className={`h-2 w-2 rounded-full ${
-                    emailConfigured
+                    settings.auto_remind_enabled
                       ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]"
-                      : "bg-amber-400"
+                      : "bg-slate-500"
                   }`}
                 />
-                {emailConfigured ? "Aktif" : "Simulasi"}
+                {settings.auto_remind_enabled ? "ON" : "OFF (Manual)"}
               </span>
             </div>
           </div>
@@ -847,24 +935,19 @@ export default function DashboardClient({
 
           <div className="flex items-center gap-2">
             <button
+              onClick={() => setImportOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 shadow-2xs transition hover:bg-emerald-100"
+            >
+              <FileSpreadsheet className="h-4 w-4" />
+              <span className="hidden sm:inline">Import Excel</span>
+            </button>
+            <button
               onClick={handleExportCSV}
               className="hidden items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 md:inline-flex"
               title="Download CSV"
             >
               <Download className="h-3.5 w-3.5 text-slate-500" />
               Export
-            </button>
-            <button
-              onClick={handleRunOverdueCheck}
-              disabled={checkingAll}
-              className="hidden items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 disabled:opacity-60 sm:inline-flex"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 text-indigo-600 ${
-                  checkingAll ? "animate-spin" : ""
-                }`}
-              />
-              Cek Pengingat
             </button>
             <button
               onClick={openAddModal}
@@ -918,7 +1001,7 @@ export default function DashboardClient({
                 <div className="pointer-events-none absolute -bottom-16 left-1/3 h-48 w-48 rounded-full bg-violet-500/20 blur-3xl" />
 
                 <div className="relative z-10 flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-medium text-indigo-200 backdrop-blur-sm">
                       <Calendar className="h-3 w-3" />
                       {formatFullTodayID()}
@@ -931,6 +1014,15 @@ export default function DashboardClient({
                         ? `Ada ${stats.needFollowUp} PO outstanding yang perlu di-follow up hari ini karena sudah mendekati atau melewati ETA.`
                         : "Semua PO berjalan lancar! Tidak ada PO outstanding yang melewati jadwal ETA hari ini."}
                     </p>
+                    <div className="pt-1">
+                      <button
+                        onClick={() => setImportOpen(true)}
+                        className="inline-flex items-center gap-2 rounded-xl bg-white/12 px-3.5 py-2 text-xs font-semibold text-white ring-1 ring-white/15 backdrop-blur-sm transition hover:bg-white/20"
+                      >
+                        <FileSpreadsheet className="h-4 w-4 text-emerald-300" />
+                        Upload Excel Purchase Part
+                      </button>
+                    </div>
                   </div>
 
                   {/* RI Completion Progress Widget */}
@@ -1118,7 +1210,7 @@ export default function DashboardClient({
                         Prioritas Follow-up
                       </h2>
                       <p className="text-xs text-slate-500">
-                        PO outstanding dengan ETA hari ini atau sudah terlewat
+                        Klik Email untuk langsung buka Outlook / Gmail
                       </p>
                     </div>
                     <button
@@ -1178,18 +1270,24 @@ export default function DashboardClient({
                                   <p className="mt-1 text-sm font-semibold text-slate-900">
                                     {po.supplier_name}
                                   </p>
+                                  {po.project_info && (
+                                    <p className="text-[11px] font-medium text-indigo-600">
+                                      {po.project_info}
+                                    </p>
+                                  )}
                                   <p className="text-xs text-slate-500">
-                                    ETA {formatDateID(po.eta_date)} &middot;{" "}
-                                    {po.supplier_email}
+                                    ETA {formatDateID(po.eta_date)}
+                                    {po.supplier_email
+                                      ? ` · ${po.supplier_email}`
+                                      : ""}
                                   </p>
                                 </div>
                               </div>
 
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <button
-                                  onClick={() => handleSendReminder(po)}
-                                  disabled={isBusy}
-                                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
+                                  onClick={() => setEmailTargetPO(po)}
+                                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
                                 >
                                   <Mail className="h-3.5 w-3.5" />
                                   Email
@@ -1226,7 +1324,7 @@ export default function DashboardClient({
                 <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.06)] sm:p-6">
                   <div className="mb-5 flex items-center justify-between">
                     <h2 className="text-base font-bold text-slate-900">
-                      Log Pengingat
+                      Log Follow-up
                     </h2>
                     <button
                       onClick={() => setActiveTab("reminders")}
@@ -1240,7 +1338,7 @@ export default function DashboardClient({
                     <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-8 text-center">
                       <BellRing className="mx-auto h-6 w-6 text-slate-300" />
                       <p className="mt-2 text-xs font-medium text-slate-500">
-                        Belum ada email pengingat dikirim.
+                        Belum ada riwayat follow-up email.
                       </p>
                     </div>
                   ) : (
@@ -1265,7 +1363,7 @@ export default function DashboardClient({
                             </span>
                           </div>
                           <p className="mt-0.5 truncate text-[11px] text-slate-500">
-                            {log.supplier_email}
+                            {log.message}
                           </p>
                         </div>
                       ))}
@@ -1309,7 +1407,7 @@ export default function DashboardClient({
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Cari No. PO, supplier, email..."
+                    placeholder="Cari No. PO, project, supplier..."
                     className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-3 text-xs text-slate-900 outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
                   />
                 </div>
@@ -1320,12 +1418,20 @@ export default function DashboardClient({
                   <p className="text-sm font-semibold text-slate-700">
                     Tidak ada PO yang cocok dengan filter ini.
                   </p>
-                  <button
-                    onClick={openAddModal}
-                    className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-                  >
-                    <Plus className="h-4 w-4" /> Tambah PO Baru
-                  </button>
+                  <div className="mt-3 flex justify-center gap-2">
+                    <button
+                      onClick={() => setImportOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+                    >
+                      <FileSpreadsheet className="h-4 w-4" /> Import Excel
+                    </button>
+                    <button
+                      onClick={openAddModal}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                    >
+                      <Plus className="h-4 w-4" /> Tambah PO Baru
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.06)]">
@@ -1333,7 +1439,7 @@ export default function DashboardClient({
                     <table className="w-full text-left text-xs">
                       <thead className="border-b border-slate-200/80 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                         <tr>
-                          <th className="px-5 py-3.5">No. PO &amp; Catatan</th>
+                          <th className="px-5 py-3.5">No. PO &amp; Project</th>
                           <th className="px-5 py-3.5">Supplier</th>
                           <th className="px-5 py-3.5">Estimasi (ETA)</th>
                           <th className="px-5 py-3.5">Status RI</th>
@@ -1354,8 +1460,13 @@ export default function DashboardClient({
                                 <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-900">
                                   {po.po_number}
                                 </span>
+                                {po.project_info && (
+                                  <p className="mt-1 text-[11px] font-semibold text-indigo-600">
+                                    {po.project_info}
+                                  </p>
+                                )}
                                 {po.item_summary && (
-                                  <p className="mt-1.5 max-w-xs text-[11px] leading-relaxed text-slate-500">
+                                  <p className="mt-1 max-w-xs text-[11px] leading-relaxed text-slate-500">
                                     {po.item_summary}
                                   </p>
                                 )}
@@ -1370,7 +1481,11 @@ export default function DashboardClient({
                                       {po.supplier_name}
                                     </p>
                                     <p className="text-[11px] text-slate-500">
-                                      {po.supplier_email}
+                                      {po.supplier_email || (
+                                        <span className="italic text-slate-400">
+                                          Email belum diisi
+                                        </span>
+                                      )}
                                     </p>
                                   </div>
                                 </div>
@@ -1382,7 +1497,7 @@ export default function DashboardClient({
                                 </span>
                                 {po.last_reminded_at && (
                                   <p className="mt-1 text-[10px] text-slate-400">
-                                    Diingatkan {po.reminder_count}x
+                                    Follow-up {po.reminder_count}x
                                   </p>
                                 )}
                               </td>
@@ -1393,9 +1508,8 @@ export default function DashboardClient({
                                 <div className="flex flex-wrap items-center justify-end gap-1.5">
                                   {!isReceived && (
                                     <button
-                                      onClick={() => handleSendReminder(po)}
-                                      disabled={isBusy}
-                                      className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
+                                      onClick={() => setEmailTargetPO(po)}
+                                      className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-100"
                                     >
                                       <Mail className="h-3.5 w-3.5" />
                                       Email
@@ -1493,7 +1607,7 @@ export default function DashboardClient({
                         {sup.name}
                       </h3>
                       <p className="mt-1 truncate text-xs text-slate-500">
-                        {sup.email}
+                        {sup.email || "Email belum diisi"}
                       </p>
                       {sup.phone && (
                         <p className="mt-0.5 text-xs text-slate-500">
@@ -1524,75 +1638,163 @@ export default function DashboardClient({
             </div>
           )}
 
-          {/* TAB 4: PENGINGAT EMAIL */}
+          {/* TAB 4: EMAIL & TEMPLATE FLEKSIBEL */}
           {activeTab === "reminders" && (
             <div className="space-y-6">
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-                <div className="flex flex-col justify-between rounded-3xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-                  <div>
-                    <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-semibold text-indigo-700">
-                      <BellRing className="h-3.5 w-3.5" />
-                      Jadwal Otomatis: Setiap Hari 09.00 WIB
-                    </div>
-                    <h2 className="mt-3 text-base font-bold text-slate-900">
-                      Pengingat Email ke Supplier
+              {/* Auto-email Toggle Card */}
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-base font-bold text-slate-900">
+                      Kirim Email Otomatis Harian
                     </h2>
-                    <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
-                      Sistem mengecek otomatis setiap pagi semua PO yang masih{" "}
-                      <strong>Outstanding</strong> dan sudah melewati ETA, lalu
-                      mengirim email follow-up ke{" "}
-                      <strong>Email Supplier</strong>
-                      {notifyEmail
-                        ? ` (CC ke ${notifyEmail}).`
-                        : " (bisa ditambah CC ke email kamu via NOTIFY_EMAIL)."}
-                    </p>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        settings.auto_remind_enabled
+                          ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
+                          : "bg-slate-100 text-slate-600"
+                      }`}
+                    >
+                      {settings.auto_remind_enabled ? "ON" : "OFF (Default)"}
+                    </span>
                   </div>
-                  <div className="mt-5">
+                  <p className="mt-1 max-w-xl text-xs leading-relaxed text-slate-500">
+                    Saat <strong>OFF</strong>, sistem tidak mengirim email
+                    diam-diam — kamu cukup klik tombol <strong>Email</strong> di
+                    PO lalu pilih buka <strong>Outlook</strong> atau{" "}
+                    <strong>Gmail</strong> untuk kirim manual.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    disabled={savingSettings}
+                    onClick={handleToggleAutoRemind}
+                    className={`relative inline-flex h-7 w-13 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+                      settings.auto_remind_enabled
+                        ? "bg-emerald-500"
+                        : "bg-slate-300"
+                    }`}
+                    aria-label="Toggle Email Otomatis"
+                  >
+                    <span
+                      className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                        settings.auto_remind_enabled
+                          ? "translate-x-7"
+                          : "translate-x-1"
+                      }`}
+                    />
+                  </button>
+
+                  {settings.auto_remind_enabled && (
                     <button
                       onClick={handleRunOverdueCheck}
                       disabled={checkingAll}
-                      className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm shadow-indigo-500/25 transition hover:from-indigo-500 hover:to-violet-500 disabled:opacity-60"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
                     >
                       <RefreshCw
                         className={`h-3.5 w-3.5 ${
                           checkingAll ? "animate-spin" : ""
                         }`}
                       />
-                      Jalankan Cek Jatuh Tempo Sekarang
+                      Kirim Sekarang
                     </button>
-                  </div>
-                </div>
-
-                {/* Live Email Template Preview */}
-                <div className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Preview Template Email
-                  </p>
-                  <div className="mt-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-700">
-                    <p className="font-semibold text-slate-900">
-                      Subject: Follow Up Kedatangan PO HEI20263768 - CV.
-                      PROHITECH
-                    </p>
-                    <p className="mt-2 whitespace-pre-line leading-relaxed text-slate-600">
-                      Halo Tim CV. PROHITECH,{"\n\n"}Izin follow up untuk
-                      pesanan PO HEI20263768 yang belum tercatat masuk
-                      (Receiving Input / masih outstanding). Mohon bantuannya
-                      untuk update jadwal kedatangan atau nomor resi pengiriman
-                      terbaru ya. Terima kasih banyak.
-                    </p>
-                  </div>
+                  )}
                 </div>
               </div>
 
+              {/* Flexible Template Editor */}
+              <form
+                onSubmit={handleSaveTemplate}
+                className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+              >
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Editor Template Email Fleksibel
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Format ini otomatis terisi saat kamu buka Outlook, Gmail,
+                      atau Copy Teks.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleResetTemplate}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Reset Default
+                  </button>
+                </div>
+
+                {/* Clickable variable chips */}
+                <div className="mb-4 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-slate-500">
+                    Variabel otomatis (klik untuk tambah ke isi):
+                  </span>
+                  {TEMPLATE_PLACEHOLDERS.map((token) => (
+                    <button
+                      key={token}
+                      type="button"
+                      onClick={() => setTplBody((prev) => `${prev} ${token}`)}
+                      className="rounded-lg bg-indigo-50 px-2 py-1 font-mono text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                    >
+                      {token}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-3.5">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Subject Email
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={tplSubject}
+                      onChange={(e) => setTplSubject(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs text-slate-900 outline-none focus:border-indigo-500 focus:bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Isi Pesan Email
+                    </label>
+                    <textarea
+                      rows={7}
+                      required
+                      value={tplBody}
+                      onChange={(e) => setTplBody(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-slate-800 outline-none focus:border-indigo-500 focus:bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="mt-4 flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={savingSettings}
+                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-5 py-2.5 text-xs font-semibold text-white shadow-sm shadow-indigo-500/25 transition hover:from-indigo-500 hover:to-violet-500 disabled:opacity-60"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    {savingSettings ? "Menyimpan..." : "Simpan Template"}
+                  </button>
+                </div>
+              </form>
+
+              {/* Logs Table */}
               <div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
                 <div className="border-b border-slate-100 px-6 py-4">
                   <h3 className="text-sm font-bold text-slate-900">
-                    Riwayat Pengiriman Email
+                    Riwayat Follow-up Email
                   </h3>
                 </div>
                 {logs.length === 0 ? (
                   <p className="px-6 py-8 text-center text-xs text-slate-500">
-                    Belum ada email pengingat yang tercatat.
+                    Belum ada riwayat email yang tercatat.
                   </p>
                 ) : (
                   <div className="overflow-x-auto">
@@ -1626,7 +1828,7 @@ export default function DashboardClient({
                                 }`}
                               >
                                 {log.status === "sent"
-                                  ? "Terkirim"
+                                  ? "Tercatat"
                                   : log.status === "simulated"
                                   ? "Simulasi"
                                   : "Gagal"}
@@ -1679,9 +1881,8 @@ export default function DashboardClient({
                   </span>
                 </div>
                 <p className="mt-4 text-xs leading-relaxed text-slate-600">
-                  {storageMode === "supabase"
-                    ? "Semua data Purchase Order, status RI, dan riwayat pengingat tersimpan aman dan permanen di Supabase PostgreSQL dengan Row Level Security (RLS)."
-                    : "Hubungkan NEXT_PUBLIC_SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY di Vercel Environment Variables."}
+                  Semua data Purchase Order, status RI, template email, dan
+                  riwayat follow-up tersimpan permanen di Supabase PostgreSQL.
                 </p>
               </div>
 
@@ -1693,33 +1894,43 @@ export default function DashboardClient({
                     </div>
                     <div>
                       <h3 className="text-sm font-bold text-slate-900">
-                        Email Otomatis (Resend)
+                        Email Otomatis Harian
                       </h3>
                       <p className="text-[11px] text-slate-500">
-                        Pengiriman follow-up otomatis ke supplier
+                        Default OFF — kirim manual via Outlook / Gmail
                       </p>
                     </div>
                   </div>
-                  <span
-                    className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
-                      emailConfigured
-                        ? "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200"
-                        : "bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200"
+                  <button
+                    type="button"
+                    disabled={savingSettings}
+                    onClick={handleToggleAutoRemind}
+                    className={`relative inline-flex h-7 w-13 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+                      settings.auto_remind_enabled
+                        ? "bg-emerald-500"
+                        : "bg-slate-300"
                     }`}
                   >
-                    {emailConfigured ? "Aktif" : "Mode Simulasi"}
-                  </span>
+                    <span
+                      className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                        settings.auto_remind_enabled
+                          ? "translate-x-7"
+                          : "translate-x-1"
+                      }`}
+                    />
+                  </button>
                 </div>
                 <p className="mt-4 text-xs leading-relaxed text-slate-600">
-                  Tambahkan{" "}
-                  <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px]">
-                    RESEND_API_KEY
-                  </code>{" "}
-                  di Vercel agar email pengingat terkirim nyata ke supplier, dan{" "}
-                  <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px]">
-                    NOTIFY_EMAIL
-                  </code>{" "}
-                  untuk CC ke email pribadi kamu.
+                  Status saat ini:{" "}
+                  <strong>
+                    {settings.auto_remind_enabled
+                      ? "ON (Cron 09.00 WIB aktif)"
+                      : "OFF (Kirim manual lewat Outlook / Gmail)"}
+                  </strong>
+                  .{" "}
+                  {!emailConfigured &&
+                    "Jika ingin mode ON mengirim otomatis via server, tambahkan RESEND_API_KEY di Vercel."}
+                  {notifyEmail && ` CC otomatis: ${notifyEmail}.`}
                 </p>
               </div>
 
@@ -1744,7 +1955,31 @@ export default function DashboardClient({
         </main>
       </div>
 
-      {/* Add / Edit Modal */}
+      {/* Import Excel Modal */}
+      <ImportExcelModal
+        open={importOpen}
+        existingPOs={pos}
+        onClose={() => setImportOpen(false)}
+        onImported={async ({ inserted, updated }) => {
+          await refreshData();
+          setActiveTab("pos");
+          setFilter("outstanding");
+          setToast({
+            type: "success",
+            text: `Import Excel selesai! ${inserted} PO baru ditambahkan, ${updated} PO diperbarui.`,
+          });
+        }}
+      />
+
+      {/* Email Chooser Modal (Outlook / Gmail / Default / Copy) */}
+      <EmailChooserModal
+        po={emailTargetPO}
+        settings={settings}
+        onClose={() => setEmailTargetPO(null)}
+        onLogged={refreshData}
+      />
+
+      {/* Add / Edit PO Modal */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-xs sm:items-center sm:p-4">
           <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-6 shadow-2xl sm:rounded-3xl sm:p-7">
@@ -1823,30 +2058,45 @@ export default function DashboardClient({
                 </div>
               </div>
 
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                  Nama Supplier *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={form.supplier_name}
-                  onChange={(e) =>
-                    setForm({ ...form, supplier_name: e.target.value })
-                  }
-                  placeholder="CV. PROHITECH"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
-                />
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                    Nama Supplier *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={form.supplier_name}
+                    onChange={(e) =>
+                      setForm({ ...form, supplier_name: e.target.value })
+                    }
+                    placeholder="PT. SMC AUTOMATION"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                    Project / Customer
+                  </label>
+                  <input
+                    type="text"
+                    value={form.project_info}
+                    onChange={(e) =>
+                      setForm({ ...form, project_info: e.target.value })
+                    }
+                    placeholder="26/SPM/163 - PT. NICHIRIN"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                    Email Supplier *
+                    Email Supplier (Opsional)
                   </label>
                   <input
                     type="email"
-                    required
                     value={form.supplier_email}
                     onChange={(e) =>
                       setForm({ ...form, supplier_email: e.target.value })
@@ -1873,7 +2123,7 @@ export default function DashboardClient({
 
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                  Barang / Catatan Email
+                  Barang / Part / Catatan
                 </label>
                 <textarea
                   rows={2}
@@ -1881,7 +2131,7 @@ export default function DashboardClient({
                   onChange={(e) =>
                     setForm({ ...form, item_summary: e.target.value })
                   }
-                  placeholder="Nama barang, qty, atau catatan pengiriman dari email..."
+                  placeholder="Nama barang, qty, atau catatan pengiriman..."
                   className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
                 />
               </div>
@@ -1902,25 +2152,6 @@ export default function DashboardClient({
                   />
                 </div>
               )}
-
-              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 px-4 py-3">
-                <div>
-                  <p className="text-xs font-semibold text-slate-800">
-                    Pengingat Email Otomatis
-                  </p>
-                  <p className="text-[11px] text-slate-500">
-                    Kirim email ke supplier jika lewat ETA &amp; belum input RI
-                  </p>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={form.auto_remind}
-                  onChange={(e) =>
-                    setForm({ ...form, auto_remind: e.target.checked })
-                  }
-                  className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                />
-              </label>
 
               <div className="flex justify-end gap-2 pt-2">
                 <button

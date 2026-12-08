@@ -2,20 +2,35 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import {
   addReminderLog,
+  getAppSettings,
   listPurchaseOrders,
   updatePurchaseOrder,
 } from "@/lib/db";
 import { sendReminderEmail } from "@/lib/email";
 
 async function runOverdueReminders(triggerType: "cron" | "manual") {
+  const settings = await getAppSettings();
+
+  if (!settings.auto_remind_enabled) {
+    return {
+      skipped: true,
+      reason:
+        "Email otomatis sedang OFF. Aktifkan di menu Pengaturan jika ingin mengirim otomatis.",
+      checked: 0,
+      reminded: 0,
+      processed: [],
+    };
+  }
+
   const pos = await listPurchaseOrders();
   const today = new Date().toISOString().slice(0, 10);
   const nowMs = Date.now();
-  const oneDayMs = 1000 * 60 * 60 * 20; // minimal jeda 20 jam antar pengingat otomatis
+  const oneDayMs = 1000 * 60 * 60 * 20;
 
   const targets = pos.filter((po) => {
     if (po.ri_status !== "outstanding") return false;
     if (!po.auto_remind) return false;
+    if (!po.supplier_email?.trim()) return false;
     if (po.eta_date > today) return false;
 
     if (po.last_reminded_at) {
@@ -35,7 +50,7 @@ async function runOverdueReminders(triggerType: "cron" | "manual") {
   }> = [];
 
   for (const po of targets) {
-    const result = await sendReminderEmail(po);
+    const result = await sendReminderEmail(po, settings);
     const now = new Date().toISOString();
 
     await updatePurchaseOrder(po.id, {
@@ -62,6 +77,7 @@ async function runOverdueReminders(triggerType: "cron" | "manual") {
   }
 
   return {
+    skipped: false,
     checked: pos.length,
     reminded: processed.length,
     processed,
