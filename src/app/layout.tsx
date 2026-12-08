@@ -27,7 +27,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="id" className={`${jakarta.variable} ${jetbrains.variable}`}>
-      <body className="min-h-screen bg-[#F6F7FB] font-sans text-slate-900 antialiased selection:bg-indigo-500/20 selection:text-indigo-900">
+      <body className="min-h-screen bg-[#F8FAFC] font-sans text-slate-900 antialiased selection:bg-blue-100 selection:text-blue-900">
         {children}
       </body>
     </html>

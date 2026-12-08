@@ -6,6 +6,7 @@ export interface ExcelParseReport {
   rowsScanned: number;
   outstandingPOs: ParsedExcelPO[];
   skippedCompletedRows: number;
+  skippedExcludedRows: number;
   warnings: string[];
 }
 
@@ -29,7 +30,7 @@ function parseExcelDateToYMD(raw: unknown): string | null {
   if (raw === null || raw === undefined || raw === "") return null;
 
   if (typeof raw === "number") {
-    // 0 or negative in Excel serial date renders as "0-Jan" -> treat as empty
+    // 0 or 1 in Excel serial date renders as "0-Jan" / 1899-12-31 -> treat as empty
     if (raw <= 1) return null;
     const parsed = XLSX.SSF.parse_date_code(raw);
     if (!parsed || !parsed.y || parsed.y < 2000) return null;
@@ -45,6 +46,8 @@ function parseExcelDateToYMD(raw: unknown): string | null {
 
   const isoMatch = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
   if (isoMatch) {
+    const yearNum = Number(isoMatch[1]);
+    if (yearNum < 2000) return null;
     return `${isoMatch[1]}-${isoMatch[2].padStart(2, "0")}-${isoMatch[3].padStart(
       2,
       "0"
@@ -55,6 +58,7 @@ function parseExcelDateToYMD(raw: unknown): string | null {
   if (dmySlash) {
     const year =
       dmySlash[3].length === 2 ? `20${dmySlash[3]}` : dmySlash[3];
+    if (Number(year) < 2000) return null;
     return `${year}-${dmySlash[2].padStart(2, "0")}-${dmySlash[1].padStart(
       2,
       "0"
@@ -93,6 +97,7 @@ function parseExcelDateToYMD(raw: unknown): string | null {
         ? `20${yearRaw}`
         : yearRaw
       : String(new Date().getFullYear());
+    if (Number(year) < 2000) return null;
     return `${year}-${mm}-${String(dayNum).padStart(2, "0")}`;
   }
 
@@ -108,8 +113,23 @@ function parseNumber(raw: unknown): number {
   return Number.isFinite(num) ? num : 0;
 }
 
+function isExcludedStatus(raw: unknown): boolean {
+  const s = normalizeHeader(raw);
+  if (!s) return false;
+  return (
+    s === "cancel" ||
+    s.startsWith("cancel") ||
+    s === "hold" ||
+    s.startsWith("hold") ||
+    s.startsWith("stock") ||
+    s === "include"
+  );
+}
+
 function isValidPONumber(raw: unknown): string | null {
-  const s = String(raw ?? "").trim();
+  const s = String(raw ?? "")
+    .trim()
+    .replace(/^'+/, "");
   if (!s) return null;
   const upper = s.toUpperCase();
   if (
@@ -117,6 +137,7 @@ function isValidPONumber(raw: unknown): string | null {
     upper === "-" ||
     upper === "ORDER" ||
     upper === "PO" ||
+    upper === "HOLD" ||
     upper.startsWith("STOCK") ||
     upper.startsWith("INCLUDE") ||
     upper.startsWith("CANCEL")
@@ -181,6 +202,9 @@ export async function parsePurchaseExcelFiles(
       project_info: string;
       parts: string[];
       eta_date: string | null;
+      process_date: string | null;
+      total_amount: number;
+      mat_numbers: string[];
       total_outstanding_qty: number;
       source_file: string;
     }
@@ -188,6 +212,7 @@ export async function parsePurchaseExcelFiles(
 
   let rowsScanned = 0;
   let skippedCompletedRows = 0;
+  let skippedExcludedRows = 0;
   const warnings: string[] = [];
   const today = getTodayYMD();
 
@@ -217,7 +242,7 @@ export async function parsePurchaseExcelFiles(
 
       // Find table header row dynamically
       let headerIdx = -1;
-      let colMap = {
+      const colMap = {
         po: -1,
         status: -1,
         supplier: -1,
@@ -225,8 +250,13 @@ export async function parsePurchaseExcelFiles(
         partName: -1,
         partNumber: -1,
         qty: -1,
+        unit: -1,
+        price: -1,
+        amount: -1,
         outstanding: -1,
         eta: -1,
+        processDate: -1,
+        matNo: -1,
       };
 
       for (let r = 0; r < Math.min(rows.length, 35); r++) {
@@ -245,6 +275,7 @@ export async function parsePurchaseExcelFiles(
               colMap.po === -1 &&
               (h.includes("p.o. no") ||
                 h.includes("po no") ||
+                h.includes("po. no") ||
                 h.includes("no po") ||
                 h.includes("po number"))
             ) {
@@ -264,16 +295,60 @@ export async function parsePurchaseExcelFiles(
               colMap.partNumber = idx;
             }
             if (colMap.qty === -1 && h === "qty") colMap.qty = idx;
+            if (
+              colMap.unit === -1 &&
+              (h === "unit" || h === "satuan" || h === "uom")
+            ) {
+              colMap.unit = idx;
+            }
+            if (
+              colMap.price === -1 &&
+              (h === "price" || h.includes("unit price") || h.includes("harga"))
+            ) {
+              colMap.price = idx;
+            }
+            if (
+              colMap.amount === -1 &&
+              (h === "amount" || h.includes("total amount"))
+            ) {
+              colMap.amount = idx;
+            }
             if (colMap.outstanding === -1 && h.includes("outstanding")) {
               colMap.outstanding = idx;
             }
             if (
               colMap.eta === -1 &&
-              (h.includes("est. eta") || h.includes("est eta") || h === "eta")
+              (h.includes("est. eta") ||
+                h.includes("est eta") ||
+                h === "eta" ||
+                h.includes("lead time"))
             ) {
               colMap.eta = idx;
             }
+            if (
+              colMap.processDate === -1 &&
+              (h.includes("process date") ||
+                h.includes("proses date") ||
+                h.includes("po date"))
+            ) {
+              colMap.processDate = idx;
+            }
+            if (
+              colMap.matNo === -1 &&
+              (h.includes("mat no") || h.includes("mat. no"))
+            ) {
+              colMap.matNo = idx;
+            }
           });
+
+          // In Work Order sheets, Unit (PCS/SET/LOT) is often an unlabeled column right after Qty
+          if (
+            colMap.unit === -1 &&
+            colMap.qty >= 0 &&
+            normalized[colMap.qty + 1] === ""
+          ) {
+            colMap.unit = colMap.qty + 1;
+          }
           break;
         }
       }
@@ -287,6 +362,13 @@ export async function parsePurchaseExcelFiles(
 
       for (let r = headerIdx + 1; r < rows.length; r++) {
         const row = rows[r] || [];
+
+        // Stop if we reach the RETURN section at the bottom of a Work Order sheet
+        const firstCell = normalizeHeader(row[0]);
+        if (firstCell === "return" || firstCell === "retur") {
+          break;
+        }
+
         const partName =
           colMap.partName >= 0 ? String(row[colMap.partName] ?? "").trim() : "";
         const partNumber =
@@ -294,7 +376,15 @@ export async function parsePurchaseExcelFiles(
             ? String(row[colMap.partNumber] ?? "").trim()
             : "";
 
+        // Skip empty rows and repeated sub-table headers (e.g. NO CHARGE header)
         if (!partName && !partNumber) continue;
+        if (
+          normalizeHeader(partName) === "part name" ||
+          normalizeHeader(partNumber).startsWith("part number")
+        ) {
+          continue;
+        }
+
         rowsScanned += 1;
 
         const outstandingQty =
@@ -305,7 +395,13 @@ export async function parsePurchaseExcelFiles(
           continue;
         }
 
-        // Try P.O. No. column first, then fallback to Status column (for Incoming format)
+        // Skip HOLD / CANCEL / STOCK / INCLUDE statuses even if Outstanding > 0
+        if (colMap.status >= 0 && isExcludedStatus(row[colMap.status])) {
+          skippedExcludedRows += 1;
+          continue;
+        }
+
+        // Try P.O. No. / PO Number column first, then fallback to Status column
         const poFromPOCol =
           colMap.po >= 0 ? isValidPONumber(row[colMap.po]) : null;
         const poFromStatus =
@@ -313,7 +409,8 @@ export async function parsePurchaseExcelFiles(
         const poNumber = poFromPOCol || poFromStatus;
 
         if (!poNumber) {
-          // Item outstanding but has no PO yet -> skip from PO tracker
+          // Item outstanding but has no PO number yet (e.g. ORDER / -)
+          skippedExcludedRows += 1;
           continue;
         }
 
@@ -326,8 +423,50 @@ export async function parsePurchaseExcelFiles(
 
         const etaParsed =
           colMap.eta >= 0 ? parseExcelDateToYMD(row[colMap.eta]) : null;
+        const processDateParsed =
+          colMap.processDate >= 0
+            ? parseExcelDateToYMD(row[colMap.processDate])
+            : null;
 
-        const partLabel = `${partName || partNumber} (Out: ${outstandingQty})`;
+        const qtyOrdered =
+          colMap.qty >= 0 ? parseNumber(row[colMap.qty]) : 0;
+        const unitRaw =
+          colMap.unit >= 0
+            ? String(row[colMap.unit] ?? "").trim().toUpperCase()
+            : "";
+        const unit = unitRaw && unitRaw.length <= 8 && !/^\d+$/.test(unitRaw)
+          ? unitRaw
+          : "";
+        const matNo =
+          colMap.matNo >= 0 ? String(row[colMap.matNo] ?? "").trim() : "";
+
+        const priceVal = colMap.price >= 0 ? parseNumber(row[colMap.price]) : 0;
+        const amountVal =
+          colMap.amount >= 0 ? parseNumber(row[colMap.amount]) : 0;
+        const rowOutstandingAmount =
+          priceVal > 0
+            ? Math.round(priceVal * outstandingQty)
+            : amountVal > 0 && qtyOrdered > 0
+            ? Math.round((amountVal / qtyOrdered) * outstandingQty)
+            : Math.round(amountVal);
+
+        // Combine Part Number + Part Name cleanly without duplicating identical text
+        const partTitle =
+          partNumber &&
+          partName &&
+          partNumber.toLowerCase() !== partName.toLowerCase()
+            ? `${partNumber} — ${partName}`
+            : partName || partNumber;
+
+        const qtyText =
+          qtyOrdered > 0 && qtyOrdered !== outstandingQty
+            ? `Out: ${outstandingQty}/${qtyOrdered}${unit ? ` ${unit}` : ""}`
+            : `Out: ${outstandingQty}${unit ? ` ${unit}` : ""}`;
+
+        const partLabel = `${partTitle} (${qtyText}${
+          matNo ? ` · ${matNo}` : ""
+        })`;
+
         const key = poNumber.toUpperCase();
         const existingGroup = grouped.get(key);
 
@@ -336,8 +475,15 @@ export async function parsePurchaseExcelFiles(
             existingGroup.parts.push(partLabel);
           }
           existingGroup.total_outstanding_qty += outstandingQty;
+          existingGroup.total_amount += rowOutstandingAmount;
+          if (matNo && !existingGroup.mat_numbers.includes(matNo)) {
+            existingGroup.mat_numbers.push(matNo);
+          }
           if (!existingGroup.eta_date && etaParsed) {
             existingGroup.eta_date = etaParsed;
+          }
+          if (!existingGroup.process_date && processDateParsed) {
+            existingGroup.process_date = processDateParsed;
           }
         } else {
           grouped.set(key, {
@@ -346,6 +492,9 @@ export async function parsePurchaseExcelFiles(
             project_info: projectInfo,
             parts: [partLabel],
             eta_date: etaParsed,
+            process_date: processDateParsed,
+            total_amount: rowOutstandingAmount,
+            mat_numbers: matNo ? [matNo] : [],
             total_outstanding_qty: outstandingQty,
             source_file: file.name,
           });
@@ -365,8 +514,12 @@ export async function parsePurchaseExcelFiles(
         supplier_email: known?.email || "",
         supplier_phone: known?.phone || "",
         project_info: g.project_info,
-        item_summary: g.parts.join(", "),
+        item_summary: g.parts.join("; "),
         eta_date: g.eta_date || today,
+        eta_from_excel: Boolean(g.eta_date),
+        process_date: g.process_date,
+        total_amount: g.total_amount,
+        mat_numbers: g.mat_numbers,
         part_count: g.parts.length,
         total_outstanding_qty: g.total_outstanding_qty,
         source_file: g.source_file,
@@ -379,6 +532,7 @@ export async function parsePurchaseExcelFiles(
     rowsScanned,
     outstandingPOs,
     skippedCompletedRows,
+    skippedExcludedRows,
     warnings,
   };
 }

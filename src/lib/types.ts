@@ -53,6 +53,10 @@ export interface ParsedExcelPO {
   project_info: string;
   item_summary: string;
   eta_date: string;
+  eta_from_excel?: boolean;
+  process_date?: string | null;
+  total_amount?: number;
+  mat_numbers?: string[];
   part_count: number;
   total_outstanding_qty: number;
   source_file: string;

@@ -749,58 +749,56 @@ export default function DashboardClient({
       );
     }
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-200/80">
-        <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
+      <span className="inline-flex items-center gap-1.5 rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 ring-1 ring-inset ring-blue-200/70">
+        <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
         On-Track (H-{dayDiff})
       </span>
     );
   }
 
   return (
-    <div className="flex min-h-screen bg-[#F6F7FB] text-slate-900">
+    <div className="flex min-h-screen bg-[#F8FAFC] text-slate-900">
       {/* Mobile Backdrop */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-30 bg-slate-950/60 backdrop-blur-xs lg:hidden"
+          className="fixed inset-0 z-30 bg-slate-900/35 backdrop-blur-[2px] lg:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
-      {/* Executive Dark Sidebar */}
+      {/* Clean Light Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-[264px] flex-col overflow-hidden bg-[#0B1020] text-slate-200 transition-transform duration-200 lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-[252px] flex-col border-r border-slate-200 bg-white text-slate-700 transition-transform duration-200 lg:static lg:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="pointer-events-none absolute -left-16 -top-16 h-48 w-48 rounded-full bg-indigo-600/20 blur-3xl" />
-
         {/* Brand Header */}
-        <div className="relative z-10 flex h-18 items-center justify-between border-b border-white/[0.07] px-5">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-500/30">
-              <PackageCheck className="h-5 w-5" />
+        <div className="flex h-16 items-center justify-between border-b border-slate-200 px-5">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-900 text-white">
+              <PackageCheck className="h-4 w-4" />
             </div>
             <div>
-              <p className="text-[15px] font-bold tracking-tight text-white">
+              <p className="text-sm font-bold leading-none tracking-tight text-slate-900">
                 POTrack
               </p>
-              <p className="text-[11px] font-medium text-slate-400">
+              <p className="mt-1 text-[11px] font-medium text-slate-500">
                 HanedaPride
               </p>
             </div>
           </div>
           <button
             onClick={() => setSidebarOpen(false)}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white lg:hidden"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 lg:hidden"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Nav Menu */}
-        <nav className="relative z-10 flex-1 space-y-1 px-3.5 py-5">
-          <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
-            Workspace
+        <nav className="flex-1 space-y-0.5 px-3 py-4">
+          <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            Menu
           </p>
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -812,33 +810,30 @@ export default function DashboardClient({
                   setActiveTab(item.id);
                   setSidebarOpen(false);
                 }}
-                className={`group relative flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-[13px] font-medium transition-all ${
+                className={`group flex w-full items-center justify-between rounded-lg px-3 py-2 text-[13px] transition-colors ${
                   isActive
-                    ? "bg-gradient-to-r from-indigo-500/20 to-violet-500/10 text-white ring-1 ring-inset ring-indigo-400/25"
-                    : "text-slate-400 hover:bg-white/[0.05] hover:text-slate-100"
+                    ? "bg-slate-100 font-semibold text-slate-900"
+                    : "font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                 }`}
               >
-                {isActive && (
-                  <span className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-indigo-400" />
-                )}
-                <span className="flex items-center gap-3">
+                <span className="flex items-center gap-2.5">
                   <Icon
                     className={`h-4 w-4 transition-colors ${
                       isActive
-                        ? "text-indigo-300"
-                        : "text-slate-500 group-hover:text-slate-300"
+                        ? "text-slate-900"
+                        : "text-slate-400 group-hover:text-slate-600"
                     }`}
                   />
                   {item.label}
                 </span>
                 {item.badge !== undefined && (
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                      isActive
-                        ? "bg-indigo-500/30 text-indigo-100"
-                        : item.id === "reminders"
-                        ? "bg-rose-500/20 text-rose-300"
-                        : "bg-white/[0.08] text-slate-300"
+                    className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+                      item.id === "reminders"
+                        ? "bg-rose-50 text-rose-700"
+                        : isActive
+                        ? "bg-white text-slate-700 ring-1 ring-inset ring-slate-200"
+                        : "bg-slate-100 text-slate-600"
                     }`}
                   >
                     {item.badge}
@@ -849,33 +844,33 @@ export default function DashboardClient({
           })}
         </nav>
 
-        {/* Connection Health Card */}
-        <div className="relative z-10 mx-3.5 mb-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3.5 text-[11px]">
-          <p className="mb-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+        {/* System Status Card */}
+        <div className="mx-3 mb-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px]">
+          <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
             Status Sistem
           </p>
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="text-slate-400">Database</span>
-              <span className="inline-flex items-center gap-1.5 font-medium text-slate-200">
+              <span className="text-slate-500">Database</span>
+              <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
                 <span
-                  className={`h-2 w-2 rounded-full ${
+                  className={`h-1.5 w-1.5 rounded-full ${
                     storageMode === "supabase"
-                      ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]"
-                      : "bg-amber-400"
+                      ? "bg-emerald-500"
+                      : "bg-amber-500"
                   }`}
                 />
                 {storageMode === "supabase" ? "Supabase" : "Lokal"}
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-slate-400">Auto-Email</span>
-              <span className="inline-flex items-center gap-1.5 font-medium text-slate-200">
+              <span className="text-slate-500">Auto-Email</span>
+              <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
                 <span
-                  className={`h-2 w-2 rounded-full ${
+                  className={`h-1.5 w-1.5 rounded-full ${
                     settings.auto_remind_enabled
-                      ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]"
-                      : "bg-slate-500"
+                      ? "bg-emerald-500"
+                      : "bg-slate-400"
                   }`}
                 />
                 {settings.auto_remind_enabled ? "ON" : "OFF (Manual)"}
@@ -885,24 +880,24 @@ export default function DashboardClient({
         </div>
 
         {/* Profile Footer */}
-        <div className="relative z-10 border-t border-white/[0.07] p-3.5">
-          <div className="flex items-center justify-between gap-2 rounded-2xl bg-white/[0.04] px-3 py-2.5 ring-1 ring-inset ring-white/[0.06]">
+        <div className="border-t border-slate-200 p-3">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2">
             <div className="flex items-center gap-2.5 overflow-hidden">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-xs font-bold text-white shadow-sm">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700">
                 {user.displayName.slice(0, 2).toUpperCase()}
               </div>
               <div className="truncate">
-                <p className="truncate text-xs font-semibold text-white">
+                <p className="truncate text-xs font-semibold text-slate-900">
                   {user.displayName}
                 </p>
-                <p className="truncate text-[11px] text-slate-400">
+                <p className="truncate text-[11px] text-slate-500">
                   {user.role}
                 </p>
               </div>
             </div>
             <button
               onClick={handleLogout}
-              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-400"
+              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
               title="Keluar"
             >
               <LogOut className="h-4 w-4" />
@@ -914,17 +909,17 @@ export default function DashboardClient({
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top Sticky Header */}
-        <header className="sticky top-0 z-20 flex h-18 items-center justify-between border-b border-slate-200/80 bg-white/85 px-4 backdrop-blur-md sm:px-7">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-slate-200 bg-white px-4 sm:px-7">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setSidebarOpen(true)}
-              className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 shadow-2xs hover:bg-slate-50 lg:hidden"
+              className="rounded-lg border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50 lg:hidden"
               aria-label="Buka menu"
             >
-              <Menu className="h-5 w-5" />
+              <Menu className="h-4 w-4" />
             </button>
             <div>
-              <h1 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg">
+              <h1 className="text-base font-semibold tracking-tight text-slate-900">
                 {pageTitles[activeTab].title}
               </h1>
               <p className="hidden text-xs text-slate-500 sm:block">
@@ -936,14 +931,14 @@ export default function DashboardClient({
           <div className="flex items-center gap-2">
             <button
               onClick={() => setImportOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 shadow-2xs transition hover:bg-emerald-100"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
             >
-              <FileSpreadsheet className="h-4 w-4" />
+              <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
               <span className="hidden sm:inline">Import Excel</span>
             </button>
             <button
               onClick={handleExportCSV}
-              className="hidden items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 md:inline-flex"
+              className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 md:inline-flex"
               title="Download CSV"
             >
               <Download className="h-3.5 w-3.5 text-slate-500" />
@@ -951,7 +946,7 @@ export default function DashboardClient({
             </button>
             <button
               onClick={openAddModal}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-indigo-500/25 transition hover:from-indigo-500 hover:to-violet-500"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-slate-800"
             >
               <Plus className="h-4 w-4" />
               Tambah PO
@@ -969,7 +964,7 @@ export default function DashboardClient({
                   ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                   : toast.type === "error"
                   ? "border-rose-200 bg-rose-50 text-rose-800"
-                  : "border-indigo-200 bg-indigo-50 text-indigo-800"
+                  : "border-blue-200 bg-blue-50 text-blue-800"
               }`}
             >
               <span>{toast.text}</span>
@@ -977,7 +972,7 @@ export default function DashboardClient({
                 {toast.mailtoUrl && (
                   <a
                     href={toast.mailtoUrl}
-                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1 font-semibold text-white hover:bg-indigo-700"
+                    className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1 font-semibold text-white hover:bg-blue-700"
                   >
                     Buka Email <ExternalLink className="h-3 w-3" />
                   </a>
@@ -995,54 +990,51 @@ export default function DashboardClient({
           {/* TAB 1: DASHBOARD OVERVIEW */}
           {activeTab === "overview" && (
             <div className="space-y-6">
-              {/* Hero Welcome Banner */}
-              <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0F172A] via-[#172042] to-[#231B52] p-6 text-white shadow-lg shadow-indigo-950/15 sm:p-7">
-                <div className="pointer-events-none absolute -right-12 -top-12 h-56 w-56 rounded-full bg-indigo-500/25 blur-3xl" />
-                <div className="pointer-events-none absolute -bottom-16 left-1/3 h-48 w-48 rounded-full bg-violet-500/20 blur-3xl" />
-
-                <div className="relative z-10 flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
-                  <div className="space-y-2">
-                    <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-medium text-indigo-200 backdrop-blur-sm">
-                      <Calendar className="h-3 w-3" />
+              {/* Clean Light Summary Header */}
+              <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+                <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
+                  <div className="space-y-1.5">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                      <Calendar className="h-3.5 w-3.5 text-slate-400" />
                       {formatFullTodayID()}
                     </div>
-                    <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
+                    <h2 className="text-lg font-semibold tracking-tight text-slate-900 sm:text-xl">
                       Halo, {user.displayName}
                     </h2>
-                    <p className="max-w-lg text-xs leading-relaxed text-slate-300 sm:text-sm">
+                    <p className="max-w-lg text-xs leading-relaxed text-slate-600 sm:text-sm">
                       {stats.needFollowUp > 0
                         ? `Ada ${stats.needFollowUp} PO outstanding yang perlu di-follow up hari ini karena sudah mendekati atau melewati ETA.`
-                        : "Semua PO berjalan lancar! Tidak ada PO outstanding yang melewati jadwal ETA hari ini."}
+                        : "Semua PO berjalan lancar. Tidak ada PO outstanding yang melewati jadwal ETA hari ini."}
                     </p>
-                    <div className="pt-1">
+                    <div className="pt-2">
                       <button
                         onClick={() => setImportOpen(true)}
-                        className="inline-flex items-center gap-2 rounded-xl bg-white/12 px-3.5 py-2 text-xs font-semibold text-white ring-1 ring-white/15 backdrop-blur-sm transition hover:bg-white/20"
+                        className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
                       >
-                        <FileSpreadsheet className="h-4 w-4 text-emerald-300" />
-                        Upload Excel Purchase Part
+                        <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+                        Upload Excel Purchase Part / Work Order
                       </button>
                     </div>
                   </div>
 
                   {/* RI Completion Progress Widget */}
-                  <div className="w-full rounded-2xl border border-white/10 bg-white/[0.06] p-4 backdrop-blur-md lg:w-72">
+                  <div className="w-full rounded-xl border border-slate-200 bg-slate-50 p-4 lg:w-72">
                     <div className="flex items-end justify-between">
                       <div>
-                        <p className="text-[11px] font-medium text-slate-300">
+                        <p className="text-[11px] font-medium text-slate-500">
                           Progress Input RI
                         </p>
-                        <p className="mt-0.5 text-2xl font-bold text-white">
+                        <p className="mt-0.5 text-2xl font-bold tabular-nums text-slate-900">
                           {stats.completionPct}%
                         </p>
                       </div>
-                      <span className="rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
+                      <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
                         {stats.received}/{stats.total} Selesai
                       </span>
                     </div>
-                    <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white/10">
+                    <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-200">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-indigo-400 via-violet-400 to-emerald-400 transition-all duration-500"
+                        className="h-full rounded-full bg-emerald-600 transition-all duration-500"
                         style={{ width: `${stats.completionPct}%` }}
                       />
                     </div>
@@ -1050,22 +1042,22 @@ export default function DashboardClient({
                 </div>
               </section>
 
-              {/* 4 Elevated KPI Cards */}
+              {/* 4 Clean KPI Cards */}
               <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
                 <button
                   onClick={() => {
                     setFilter("all");
                     setActiveTab("pos");
                   }}
-                  className="group rounded-2xl border border-slate-200/80 bg-white p-5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_20px_-12px_rgba(15,23,42,0.08)] transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
+                  className="group rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:border-slate-300 sm:p-5"
                 >
                   <div className="flex items-center justify-between">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
-                      <FileText className="h-5 w-5" />
+                    <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700">
+                      <FileText className="h-4 w-4" />
                     </div>
                     <ArrowUpRight className="h-4 w-4 text-slate-300 transition group-hover:text-slate-600" />
                   </div>
-                  <p className="mt-4 text-2xl font-bold tracking-tight text-slate-900">
+                  <p className="mt-3.5 text-2xl font-bold tracking-tight tabular-nums text-slate-900">
                     {stats.total}
                   </p>
                   <p className="mt-0.5 text-xs font-medium text-slate-500">
@@ -1078,15 +1070,15 @@ export default function DashboardClient({
                     setFilter("outstanding");
                     setActiveTab("pos");
                   }}
-                  className="group rounded-2xl border border-slate-200/80 bg-white p-5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_20px_-12px_rgba(15,23,42,0.08)] transition hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-md"
+                  className="group rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:border-blue-300 sm:p-5"
                 >
                   <div className="flex items-center justify-between">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-                      <Clock className="h-5 w-5" />
+                    <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-blue-100 bg-blue-50 text-blue-700">
+                      <Clock className="h-4 w-4" />
                     </div>
-                    <ArrowUpRight className="h-4 w-4 text-slate-300 transition group-hover:text-indigo-600" />
+                    <ArrowUpRight className="h-4 w-4 text-slate-300 transition group-hover:text-blue-600" />
                   </div>
-                  <p className="mt-4 text-2xl font-bold tracking-tight text-indigo-600">
+                  <p className="mt-3.5 text-2xl font-bold tracking-tight tabular-nums text-blue-700">
                     {stats.outstanding}
                   </p>
                   <p className="mt-0.5 text-xs font-medium text-slate-500">
@@ -1099,15 +1091,15 @@ export default function DashboardClient({
                     setFilter("overdue");
                     setActiveTab("pos");
                   }}
-                  className="group rounded-2xl border border-slate-200/80 bg-white p-5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_20px_-12px_rgba(15,23,42,0.08)] transition hover:-translate-y-0.5 hover:border-rose-300 hover:shadow-md"
+                  className="group rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:border-rose-300 sm:p-5"
                 >
                   <div className="flex items-center justify-between">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
-                      <AlertTriangle className="h-5 w-5" />
+                    <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-rose-100 bg-rose-50 text-rose-700">
+                      <AlertTriangle className="h-4 w-4" />
                     </div>
                     <ArrowUpRight className="h-4 w-4 text-slate-300 transition group-hover:text-rose-600" />
                   </div>
-                  <p className="mt-4 text-2xl font-bold tracking-tight text-rose-600">
+                  <p className="mt-3.5 text-2xl font-bold tracking-tight tabular-nums text-rose-700">
                     {stats.needFollowUp}
                   </p>
                   <p className="mt-0.5 text-xs font-medium text-slate-500">
@@ -1120,15 +1112,15 @@ export default function DashboardClient({
                     setFilter("received");
                     setActiveTab("pos");
                   }}
-                  className="group rounded-2xl border border-slate-200/80 bg-white p-5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_20px_-12px_rgba(15,23,42,0.08)] transition hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-md"
+                  className="group rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:border-emerald-300 sm:p-5"
                 >
                   <div className="flex items-center justify-between">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-                      <CheckCircle2 className="h-5 w-5" />
+                    <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-100 bg-emerald-50 text-emerald-700">
+                      <CheckCircle2 className="h-4 w-4" />
                     </div>
                     <ArrowUpRight className="h-4 w-4 text-slate-300 transition group-hover:text-emerald-600" />
                   </div>
-                  <p className="mt-4 text-2xl font-bold tracking-tight text-emerald-600">
+                  <p className="mt-3.5 text-2xl font-bold tracking-tight tabular-nums text-emerald-700">
                     {stats.received}
                   </p>
                   <p className="mt-0.5 text-xs font-medium text-slate-500">
@@ -1139,7 +1131,7 @@ export default function DashboardClient({
 
               {/* Visual Distribution Bar */}
               {stats.total > 0 && (
-                <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
                       Distribusi Status PO
@@ -1150,7 +1142,7 @@ export default function DashboardClient({
                         Sudah RI ({stats.received})
                       </span>
                       <span className="inline-flex items-center gap-1.5">
-                        <span className="h-2.5 w-2.5 rounded-full bg-indigo-500" />
+                        <span className="h-2.5 w-2.5 rounded-full bg-blue-500" />
                         On-Track ({stats.onTrack})
                       </span>
                       <span className="inline-flex items-center gap-1.5">
@@ -1174,7 +1166,7 @@ export default function DashboardClient({
                     )}
                     {stats.onTrack > 0 && (
                       <div
-                        className="bg-indigo-500 transition-all"
+                        className="bg-blue-500 transition-all"
                         style={{
                           width: `${(stats.onTrack / stats.total) * 100}%`,
                         }}
@@ -1203,7 +1195,7 @@ export default function DashboardClient({
               {/* Priority Follow-up & Activity Grid */}
               <section className="grid grid-cols-1 gap-6 lg:grid-cols-3">
                 {/* Urgent List */}
-                <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.06)] sm:p-6 lg:col-span-2">
+                <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-6 lg:col-span-2">
                   <div className="mb-5 flex items-center justify-between">
                     <div>
                       <h2 className="text-base font-bold text-slate-900">
@@ -1218,7 +1210,7 @@ export default function DashboardClient({
                         setFilter("overdue");
                         setActiveTab("pos");
                       }}
-                      className="inline-flex items-center gap-1 rounded-xl bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                      className="inline-flex items-center gap-1 rounded-xl bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 transition hover:bg-blue-100"
                     >
                       Lihat Semua
                       <ArrowUpRight className="h-3.5 w-3.5" />
@@ -1271,7 +1263,7 @@ export default function DashboardClient({
                                     {po.supplier_name}
                                   </p>
                                   {po.project_info && (
-                                    <p className="text-[11px] font-medium text-indigo-600">
+                                    <p className="text-[11px] font-medium text-blue-600">
                                       {po.project_info}
                                     </p>
                                   )}
@@ -1287,7 +1279,7 @@ export default function DashboardClient({
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <button
                                   onClick={() => setEmailTargetPO(po)}
-                                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                                  className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 transition hover:bg-blue-100"
                                 >
                                   <Mail className="h-3.5 w-3.5" />
                                   Email
@@ -1321,14 +1313,14 @@ export default function DashboardClient({
                 </div>
 
                 {/* Timeline Activity Feed */}
-                <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.06)] sm:p-6">
+                <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-6">
                   <div className="mb-5 flex items-center justify-between">
                     <h2 className="text-base font-bold text-slate-900">
                       Log Follow-up
                     </h2>
                     <button
                       onClick={() => setActiveTab("reminders")}
-                      className="text-xs font-semibold text-indigo-600 hover:text-indigo-700"
+                      className="text-xs font-semibold text-blue-600 hover:text-blue-700"
                     >
                       Semua
                     </button>
@@ -1377,7 +1369,7 @@ export default function DashboardClient({
           {/* TAB 2: DAFTAR PO */}
           {activeTab === "pos" && (
             <div className="space-y-4">
-              <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1">
                   {(
                     [
@@ -1408,13 +1400,13 @@ export default function DashboardClient({
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Cari No. PO, project, supplier..."
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-3 text-xs text-slate-900 outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-3 text-xs text-slate-900 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
                   />
                 </div>
               </div>
 
               {filteredPOs.length === 0 ? (
-                <div className="rounded-3xl border border-dashed border-slate-300 bg-white py-14 text-center">
+                <div className="rounded-xl border border-dashed border-slate-300 bg-white py-14 text-center">
                   <p className="text-sm font-semibold text-slate-700">
                     Tidak ada PO yang cocok dengan filter ini.
                   </p>
@@ -1427,14 +1419,14 @@ export default function DashboardClient({
                     </button>
                     <button
                       onClick={openAddModal}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
                     >
                       <Plus className="h-4 w-4" /> Tambah PO Baru
                     </button>
                   </div>
                 </div>
               ) : (
-                <div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.06)]">
+                <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead className="border-b border-slate-200/80 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -1461,7 +1453,7 @@ export default function DashboardClient({
                                   {po.po_number}
                                 </span>
                                 {po.project_info && (
-                                  <p className="mt-1 text-[11px] font-semibold text-indigo-600">
+                                  <p className="mt-1 text-[11px] font-semibold text-blue-600">
                                     {po.project_info}
                                   </p>
                                 )}
@@ -1473,7 +1465,7 @@ export default function DashboardClient({
                               </td>
                               <td className="px-5 py-4 align-top">
                                 <div className="flex items-center gap-2.5">
-                                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-[11px] font-bold text-indigo-700">
+                                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-[11px] font-bold text-blue-700">
                                     {getInitials(po.supplier_name)}
                                   </div>
                                   <div>
@@ -1509,7 +1501,7 @@ export default function DashboardClient({
                                   {!isReceived && (
                                     <button
                                       onClick={() => setEmailTargetPO(po)}
-                                      className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                                      className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-semibold text-blue-700 transition hover:bg-blue-100"
                                     >
                                       <Mail className="h-3.5 w-3.5" />
                                       Email
@@ -1586,11 +1578,11 @@ export default function DashboardClient({
                 return (
                   <div
                     key={sup.name}
-                    className="flex flex-col justify-between rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_20px_-12px_rgba(15,23,42,0.08)] transition hover:-translate-y-0.5 hover:shadow-md"
+                    className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_20px_-12px_rgba(15,23,42,0.08)] transition hover:-translate-y-0.5 hover:shadow-md"
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2">
-                        <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-xs font-bold text-white shadow-sm">
+                        <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-violet-600 text-xs font-bold text-white shadow-sm">
                           {getInitials(sup.name)}
                         </div>
                         {sup.overduePO > 0 ? (
@@ -1621,7 +1613,7 @@ export default function DashboardClient({
                         <span className="text-slate-500">
                           Selesai RI ({sup.receivedPO}/{sup.totalPO})
                         </span>
-                        <span className="font-semibold text-indigo-600">
+                        <span className="font-semibold text-blue-600">
                           {sup.outstandingPO} Outstanding
                         </span>
                       </div>
@@ -1642,7 +1634,7 @@ export default function DashboardClient({
           {activeTab === "reminders" && (
             <div className="space-y-6">
               {/* Auto-email Toggle Card */}
-              <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-6 shadow-2xs">
                 <div>
                   <div className="flex items-center gap-2">
                     <h2 className="text-base font-bold text-slate-900">
@@ -1691,7 +1683,7 @@ export default function DashboardClient({
                     <button
                       onClick={handleRunOverdueCheck}
                       disabled={checkingAll}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
                     >
                       <RefreshCw
                         className={`h-3.5 w-3.5 ${
@@ -1707,7 +1699,7 @@ export default function DashboardClient({
               {/* Flexible Template Editor */}
               <form
                 onSubmit={handleSaveTemplate}
-                className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+                className="rounded-xl border border-slate-200 bg-white p-6 shadow-2xs"
               >
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -1739,7 +1731,7 @@ export default function DashboardClient({
                       key={token}
                       type="button"
                       onClick={() => setTplBody((prev) => `${prev} ${token}`)}
-                      className="rounded-lg bg-indigo-50 px-2 py-1 font-mono text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                      className="rounded-lg bg-blue-50 px-2 py-1 font-mono text-[11px] font-semibold text-blue-700 transition hover:bg-blue-100"
                     >
                       {token}
                     </button>
@@ -1756,7 +1748,7 @@ export default function DashboardClient({
                       required
                       value={tplSubject}
                       onChange={(e) => setTplSubject(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs text-slate-900 outline-none focus:border-indigo-500 focus:bg-white"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs text-slate-900 outline-none focus:border-blue-500 focus:bg-white"
                     />
                   </div>
                   <div>
@@ -1768,7 +1760,7 @@ export default function DashboardClient({
                       required
                       value={tplBody}
                       onChange={(e) => setTplBody(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-slate-800 outline-none focus:border-indigo-500 focus:bg-white"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-slate-800 outline-none focus:border-blue-500 focus:bg-white"
                     />
                   </div>
                 </div>
@@ -1777,7 +1769,7 @@ export default function DashboardClient({
                   <button
                     type="submit"
                     disabled={savingSettings}
-                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-5 py-2.5 text-xs font-semibold text-white shadow-sm shadow-indigo-500/25 transition hover:from-indigo-500 hover:to-violet-500 disabled:opacity-60"
+                    className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-slate-800 disabled:opacity-60"
                   >
                     <Save className="h-3.5 w-3.5" />
                     {savingSettings ? "Menyimpan..." : "Simpan Template"}
@@ -1786,7 +1778,7 @@ export default function DashboardClient({
               </form>
 
               {/* Logs Table */}
-              <div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
                 <div className="border-b border-slate-100 px-6 py-4">
                   <h3 className="text-sm font-bold text-slate-900">
                     Riwayat Follow-up Email
@@ -1853,7 +1845,7 @@ export default function DashboardClient({
           {/* TAB 5: PENGATURAN */}
           {activeTab === "settings" && (
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-              <div className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+              <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-2xs">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
@@ -1886,10 +1878,10 @@ export default function DashboardClient({
                 </p>
               </div>
 
-              <div className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+              <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-2xs">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
                       <Mail className="h-5 w-5" />
                     </div>
                     <div>
@@ -1934,7 +1926,7 @@ export default function DashboardClient({
                 </p>
               </div>
 
-              <div className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] lg:col-span-2">
+              <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-2xs lg:col-span-2">
                 <div className="flex items-center gap-3">
                   <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50 text-violet-600">
                     <ShieldCheck className="h-5 w-5" />
@@ -1981,8 +1973,8 @@ export default function DashboardClient({
 
       {/* Add / Edit PO Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-xs sm:items-center sm:p-4">
-          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-6 shadow-2xl sm:rounded-3xl sm:p-7">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 backdrop-blur-[2px] sm:items-center sm:p-4">
+          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-6 shadow-xl sm:rounded-2xl sm:p-7">
             <div className="mb-5 flex items-center justify-between">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">
@@ -2001,8 +1993,8 @@ export default function DashboardClient({
             </div>
 
             {!form.id && (
-              <div className="mb-5 rounded-2xl border border-indigo-100 bg-indigo-50/60 p-3.5">
-                <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-indigo-800">
+              <div className="mb-5 rounded-2xl border border-blue-100 bg-blue-50/60 p-3.5">
+                <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-blue-800">
                   <Sparkles className="h-3.5 w-3.5" />
                   Tempel cuplikan email supplier (opsional)
                 </label>
@@ -2012,12 +2004,12 @@ export default function DashboardClient({
                     value={emailPaste}
                     onChange={(e) => setEmailPaste(e.target.value)}
                     placeholder="Contoh: PO HEI20263768 CV. PROHITECH sales@prohitech.co.id estimasi 12/12/2026..."
-                    className="w-full rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs outline-none focus:border-indigo-500"
+                    className="w-full rounded-xl border border-blue-200 bg-white px-3 py-2 text-xs outline-none focus:border-blue-500"
                   />
                   <button
                     type="button"
                     onClick={parseFromEmailText}
-                    className="shrink-0 rounded-xl bg-indigo-600 px-3.5 text-xs font-semibold text-white transition hover:bg-indigo-700"
+                    className="shrink-0 rounded-xl bg-blue-600 px-3.5 text-xs font-semibold text-white transition hover:bg-blue-700"
                   >
                     Isi Otomatis
                   </button>
@@ -2039,7 +2031,7 @@ export default function DashboardClient({
                       setForm({ ...form, po_number: e.target.value })
                     }
                     placeholder="HEI20263768"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 font-mono text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 font-mono text-sm outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
                   />
                 </div>
                 <div>
@@ -2053,7 +2045,7 @@ export default function DashboardClient({
                     onChange={(e) =>
                       setForm({ ...form, eta_date: e.target.value })
                     }
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
                   />
                 </div>
               </div>
@@ -2071,7 +2063,7 @@ export default function DashboardClient({
                       setForm({ ...form, supplier_name: e.target.value })
                     }
                     placeholder="PT. SMC AUTOMATION"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
                   />
                 </div>
                 <div>
@@ -2085,7 +2077,7 @@ export default function DashboardClient({
                       setForm({ ...form, project_info: e.target.value })
                     }
                     placeholder="26/SPM/163 - PT. NICHIRIN"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
                   />
                 </div>
               </div>
@@ -2102,7 +2094,7 @@ export default function DashboardClient({
                       setForm({ ...form, supplier_email: e.target.value })
                     }
                     placeholder="sales@supplier.co.id"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
                   />
                 </div>
                 <div>
@@ -2116,7 +2108,7 @@ export default function DashboardClient({
                       setForm({ ...form, supplier_phone: e.target.value })
                     }
                     placeholder="0812xxxxxxxx"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
                   />
                 </div>
               </div>
@@ -2132,7 +2124,7 @@ export default function DashboardClient({
                     setForm({ ...form, item_summary: e.target.value })
                   }
                   placeholder="Nama barang, qty, atau catatan pengiriman..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
                 />
               </div>
 
@@ -2148,7 +2140,7 @@ export default function DashboardClient({
                       setForm({ ...form, ri_number: e.target.value })
                     }
                     placeholder="RI-2026-xxxx"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 font-mono text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 font-mono text-sm outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
                   />
                 </div>
               )}
@@ -2164,7 +2156,7 @@ export default function DashboardClient({
                 <button
                   type="submit"
                   disabled={savingForm}
-                  className="rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-5 py-2.5 text-xs font-semibold text-white shadow-sm shadow-indigo-500/25 transition hover:from-indigo-500 hover:to-violet-500 disabled:opacity-60"
+                  className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-slate-800 disabled:opacity-60"
                 >
                   {savingForm ? "Menyimpan..." : "Simpan PO"}
                 </button>
