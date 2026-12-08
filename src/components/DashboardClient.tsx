@@ -4,12 +4,14 @@ import { useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  ArrowUpRight,
   BellRing,
   Building2,
   Calendar,
   CheckCircle2,
   Clock,
   Database,
+  Download,
   Edit3,
   ExternalLink,
   FileText,
@@ -23,6 +25,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Undo2,
@@ -89,6 +92,15 @@ function formatDateID(ymd: string): string {
   return `${Number(parts[2])} ${months[monthIdx] || parts[1]} ${parts[0]}`;
 }
 
+function formatFullTodayID(): string {
+  return new Date().toLocaleDateString("id-ID", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
 function formatDateTimeID(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
@@ -98,6 +110,17 @@ function formatDateTimeID(iso: string): string {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function getInitials(name: string): string {
+  const cleaned = name
+    .replace(/^(PT|CV|UD|TB)\.?\s+/i, "")
+    .trim();
+  const words = cleaned.split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return `${words[0][0]}${words[1][0]}`.toUpperCase();
+  }
+  return cleaned.slice(0, 2).toUpperCase() || "SP";
 }
 
 function buildWhatsAppUrl(po: PurchaseOrder): string | null {
@@ -155,18 +178,39 @@ export default function DashboardClient({
   const stats = useMemo(() => {
     let outstanding = 0;
     let overdue = 0;
+    let dueToday = 0;
+    let onTrack = 0;
     let received = 0;
+
     for (const po of pos) {
       if (po.ri_status === "received") {
         received += 1;
       } else {
         outstanding += 1;
-        if (po.eta_date <= todayYMD) {
+        if (po.eta_date < todayYMD) {
           overdue += 1;
+        } else if (po.eta_date === todayYMD) {
+          dueToday += 1;
+        } else {
+          onTrack += 1;
         }
       }
     }
-    return { total: pos.length, outstanding, overdue, received };
+
+    const needFollowUp = overdue + dueToday;
+    const completionPct =
+      pos.length > 0 ? Math.round((received / pos.length) * 100) : 0;
+
+    return {
+      total: pos.length,
+      outstanding,
+      overdue,
+      dueToday,
+      onTrack,
+      needFollowUp,
+      received,
+      completionPct,
+    };
   }, [pos, todayYMD]);
 
   const urgentPOs = useMemo(
@@ -210,6 +254,7 @@ export default function DashboardClient({
         phone: string | null;
         totalPO: number;
         outstandingPO: number;
+        receivedPO: number;
         overduePO: number;
       }
     >();
@@ -221,6 +266,7 @@ export default function DashboardClient({
       if (existing) {
         existing.totalPO += 1;
         if (isOut) existing.outstandingPO += 1;
+        else existing.receivedPO += 1;
         if (isOver) existing.overduePO += 1;
         if (!existing.phone && po.supplier_phone) {
           existing.phone = po.supplier_phone;
@@ -232,6 +278,7 @@ export default function DashboardClient({
           phone: po.supplier_phone,
           totalPO: 1,
           outstandingPO: isOut ? 1 : 0,
+          receivedPO: isOut ? 0 : 1,
           overduePO: isOver ? 1 : 0,
         });
       }
@@ -255,6 +302,41 @@ export default function DashboardClient({
       setPos(data.pos);
       setLogs(data.logs);
     }
+  }
+
+  function handleExportCSV() {
+    const header = [
+      "No PO",
+      "Supplier",
+      "Email Supplier",
+      "WhatsApp",
+      "ETA",
+      "Status RI",
+      "No RI",
+      "Barang / Catatan",
+    ];
+    const rows = pos.map((po) => [
+      po.po_number,
+      po.supplier_name,
+      po.supplier_email,
+      po.supplier_phone || "",
+      po.eta_date,
+      po.ri_status === "received" ? "Sudah Input RI" : "Outstanding",
+      po.ri_number || "",
+      (po.item_summary || "").replace(/"/g, '""'),
+    ]);
+    const csv = [
+      header.join(","),
+      ...rows.map((r) => r.map((v) => `"${v}"`).join(",")),
+    ].join("\n");
+
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `potrack-export-${todayYMD}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   async function handleLogout() {
@@ -519,7 +601,7 @@ export default function DashboardClient({
       id: "reminders",
       label: "Pengingat Email",
       icon: Mail,
-      badge: stats.overdue > 0 ? stats.overdue : undefined,
+      badge: stats.needFollowUp > 0 ? stats.needFollowUp : undefined,
     },
     { id: "settings", label: "Pengaturan", icon: Settings },
   ];
@@ -527,23 +609,23 @@ export default function DashboardClient({
   const pageTitles: Record<NavTab, { title: string; subtitle: string }> = {
     overview: {
       title: "Dashboard",
-      subtitle: "Ringkasan PO outstanding, jadwal ETA, dan pengingat otomatis.",
+      subtitle: "Ringkasan operasional PO, status RI, dan jadwal kedatangan.",
     },
     pos: {
       title: "Daftar Purchase Order",
-      subtitle: "Kelola status Receiving Input (RI) dan estimasi kedatangan.",
+      subtitle: "Pantau seluruh PO aktif, input RI, dan follow-up supplier.",
     },
     suppliers: {
       title: "Direktori Supplier",
-      subtitle: "Kontak email, WhatsApp, dan rekap PO per supplier.",
+      subtitle: "Daftar kontak supplier dan rekap PO outstanding.",
     },
     reminders: {
       title: "Pengingat Email Otomatis",
-      subtitle: "Riwayat pengiriman email dan template follow-up ke supplier.",
+      subtitle: "Riwayat pengiriman email dan preview template pengingat.",
     },
     settings: {
       title: "Pengaturan & Integrasi",
-      subtitle: "Status koneksi Supabase, email otomatis, dan akun terdaftar.",
+      subtitle: "Status database Supabase, email Resend, dan jadwal cron.",
     },
   };
 
@@ -555,77 +637,82 @@ export default function DashboardClient({
 
     if (isReceived) {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200">
-          <CheckCircle2 className="h-3 w-3" />
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200/80">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
           Sudah RI{po.ri_number ? ` · ${po.ri_number}` : ""}
         </span>
       );
     }
     if (isOverdue) {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 text-[11px] font-medium text-rose-700 ring-1 ring-inset ring-rose-200">
-          <AlertTriangle className="h-3 w-3" />
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 ring-1 ring-inset ring-rose-200/80">
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-500" />
           Telat {Math.abs(dayDiff)} hari
         </span>
       );
     }
     if (isDueToday) {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800 ring-1 ring-inset ring-amber-200">
-          <BellRing className="h-3 w-3" />
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-200/80">
+          <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
           ETA Hari Ini
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700 ring-1 ring-inset ring-indigo-200">
-        <Clock className="h-3 w-3" />
-        Outstanding (H-{dayDiff})
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-200/80">
+        <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
+        On-Track (H-{dayDiff})
       </span>
     );
   }
 
   return (
-    <div className="flex min-h-screen bg-slate-100/80 text-slate-900">
-      {/* Mobile Sidebar Backdrop */}
+    <div className="flex min-h-screen bg-[#F6F7FB] text-slate-900">
+      {/* Mobile Backdrop */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-30 bg-slate-950/50 backdrop-blur-[1px] lg:hidden"
+          className="fixed inset-0 z-30 bg-slate-950/60 backdrop-blur-xs lg:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
-      {/* Sidebar */}
+      {/* Executive Dark Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-slate-950 text-slate-200 transition-transform duration-200 lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-[264px] flex-col overflow-hidden bg-[#0B1020] text-slate-200 transition-transform duration-200 lg:static lg:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        {/* Brand */}
-        <div className="flex h-16 items-center justify-between border-b border-slate-800/80 px-5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-500 text-white shadow-sm">
+        {/* Subtle top ambient light */}
+        <div className="pointer-events-none absolute -left-16 -top-16 h-48 w-48 rounded-full bg-indigo-600/20 blur-3xl" />
+
+        {/* Brand Header */}
+        <div className="relative z-10 flex h-18 items-center justify-between border-b border-white/[0.07] px-5">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-500/30">
               <PackageCheck className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-sm font-semibold tracking-tight text-white">
+              <p className="text-[15px] font-bold tracking-tight text-white">
                 POTrack
               </p>
-              <p className="text-[11px] text-slate-400">hanedapride</p>
+              <p className="text-[11px] font-medium text-slate-400">
+                HanedaPride
+              </p>
             </div>
           </div>
           <button
             onClick={() => setSidebarOpen(false)}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white lg:hidden"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white lg:hidden"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Navigation */}
-        <nav className="flex-1 space-y-1 px-3 py-4">
-          <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-            Menu Utama
+        {/* Nav Menu */}
+        <nav className="relative z-10 flex-1 space-y-1 px-3.5 py-5">
+          <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+            Workspace
           </p>
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -637,24 +724,33 @@ export default function DashboardClient({
                   setActiveTab(item.id);
                   setSidebarOpen(false);
                 }}
-                className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+                className={`group relative flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-[13px] font-medium transition-all ${
                   isActive
-                    ? "bg-indigo-600 text-white shadow-sm"
-                    : "text-slate-300 hover:bg-slate-900 hover:text-white"
+                    ? "bg-gradient-to-r from-indigo-500/20 to-violet-500/10 text-white ring-1 ring-inset ring-indigo-400/25"
+                    : "text-slate-400 hover:bg-white/[0.05] hover:text-slate-100"
                 }`}
               >
-                <span className="flex items-center gap-2.5">
-                  <Icon className="h-4 w-4" />
+                {isActive && (
+                  <span className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-indigo-400" />
+                )}
+                <span className="flex items-center gap-3">
+                  <Icon
+                    className={`h-4 w-4 transition-colors ${
+                      isActive
+                        ? "text-indigo-300"
+                        : "text-slate-500 group-hover:text-slate-300"
+                    }`}
+                  />
                   {item.label}
                 </span>
                 {item.badge !== undefined && (
                   <span
                     className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                       isActive
-                        ? "bg-white/20 text-white"
+                        ? "bg-indigo-500/30 text-indigo-100"
                         : item.id === "reminders"
                         ? "bg-rose-500/20 text-rose-300"
-                        : "bg-slate-800 text-slate-300"
+                        : "bg-white/[0.08] text-slate-300"
                     }`}
                   >
                     {item.badge}
@@ -665,37 +761,46 @@ export default function DashboardClient({
           })}
         </nav>
 
-        {/* System status mini box */}
-        <div className="mx-3 mb-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3 text-[11px]">
-          <div className="flex items-center justify-between text-slate-400">
-            <span>Database</span>
-            <span
-              className={`font-medium ${
-                storageMode === "supabase"
-                  ? "text-emerald-400"
-                  : "text-amber-400"
-              }`}
-            >
-              {storageMode === "supabase" ? "Supabase" : "Lokal"}
-            </span>
-          </div>
-          <div className="mt-1.5 flex items-center justify-between text-slate-400">
-            <span>Email Auto</span>
-            <span
-              className={`font-medium ${
-                emailConfigured ? "text-emerald-400" : "text-amber-400"
-              }`}
-            >
-              {emailConfigured ? "Aktif" : "Simulasi"}
-            </span>
+        {/* Connection Health Card */}
+        <div className="relative z-10 mx-3.5 mb-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3.5 text-[11px]">
+          <p className="mb-2.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            Status Sistem
+          </p>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-slate-400">Database</span>
+              <span className="inline-flex items-center gap-1.5 font-medium text-slate-200">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    storageMode === "supabase"
+                      ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]"
+                      : "bg-amber-400"
+                  }`}
+                />
+                {storageMode === "supabase" ? "Supabase" : "Lokal"}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-slate-400">Email Auto</span>
+              <span className="inline-flex items-center gap-1.5 font-medium text-slate-200">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    emailConfigured
+                      ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]"
+                      : "bg-amber-400"
+                  }`}
+                />
+                {emailConfigured ? "Aktif" : "Simulasi"}
+              </span>
+            </div>
           </div>
         </div>
 
-        {/* User Footer */}
-        <div className="border-t border-slate-800/80 p-3">
-          <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-900/80 px-3 py-2.5">
+        {/* Profile Footer */}
+        <div className="relative z-10 border-t border-white/[0.07] p-3.5">
+          <div className="flex items-center justify-between gap-2 rounded-2xl bg-white/[0.04] px-3 py-2.5 ring-1 ring-inset ring-white/[0.06]">
             <div className="flex items-center gap-2.5 overflow-hidden">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-500/20 text-xs font-semibold text-indigo-300">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-xs font-bold text-white shadow-sm">
                 {user.displayName.slice(0, 2).toUpperCase()}
               </div>
               <div className="truncate">
@@ -709,7 +814,7 @@ export default function DashboardClient({
             </div>
             <button
               onClick={handleLogout}
-              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-rose-400"
+              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-400"
               title="Keluar"
             >
               <LogOut className="h-4 w-4" />
@@ -718,20 +823,20 @@ export default function DashboardClient({
         </div>
       </aside>
 
-      {/* Main Content */}
+      {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Bar */}
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-slate-200 bg-white px-4 sm:px-6">
+        {/* Top Sticky Header */}
+        <header className="sticky top-0 z-20 flex h-18 items-center justify-between border-b border-slate-200/80 bg-white/85 px-4 backdrop-blur-md sm:px-7">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setSidebarOpen(true)}
-              className="rounded-xl border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 lg:hidden"
+              className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 shadow-2xs hover:bg-slate-50 lg:hidden"
               aria-label="Buka menu"
             >
               <Menu className="h-5 w-5" />
             </button>
             <div>
-              <h1 className="text-base font-semibold text-slate-900 sm:text-lg">
+              <h1 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg">
                 {pageTitles[activeTab].title}
               </h1>
               <p className="hidden text-xs text-slate-500 sm:block">
@@ -742,18 +847,28 @@ export default function DashboardClient({
 
           <div className="flex items-center gap-2">
             <button
+              onClick={handleExportCSV}
+              className="hidden items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 md:inline-flex"
+              title="Download CSV"
+            >
+              <Download className="h-3.5 w-3.5 text-slate-500" />
+              Export
+            </button>
+            <button
               onClick={handleRunOverdueCheck}
               disabled={checkingAll}
-              className="hidden items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-60 sm:inline-flex"
+              className="hidden items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 disabled:opacity-60 sm:inline-flex"
             >
               <RefreshCw
-                className={`h-3.5 w-3.5 ${checkingAll ? "animate-spin" : ""}`}
+                className={`h-3.5 w-3.5 text-indigo-600 ${
+                  checkingAll ? "animate-spin" : ""
+                }`}
               />
               Cek Pengingat
             </button>
             <button
               onClick={openAddModal}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white shadow-sm transition hover:bg-indigo-700"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-indigo-500/25 transition hover:from-indigo-500 hover:to-violet-500"
             >
               <Plus className="h-4 w-4" />
               Tambah PO
@@ -761,34 +876,12 @@ export default function DashboardClient({
           </div>
         </header>
 
-        {/* Page Body */}
-        <main className="mx-auto w-full max-w-6xl flex-1 space-y-5 p-4 sm:p-6">
-          {/* Setup Alert if not connected */}
-          {(storageMode === "local" || !emailConfigured) && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
-                <span>
-                  {storageMode === "local" && !emailConfigured
-                    ? "Supabase & Email Otomatis (Resend) belum dihubungkan. Saat ini berjalan dalam mode demo."
-                    : storageMode === "local"
-                    ? "Supabase belum dihubungkan — data masih tersimpan sementara di server."
-                    : "Email Otomatis (Resend) belum aktif — pengiriman pengingat masih mode simulasi."}
-                </span>
-              </div>
-              <button
-                onClick={() => setActiveTab("settings")}
-                className="rounded-lg bg-amber-600 px-3 py-1 font-medium text-white hover:bg-amber-700"
-              >
-                Lihat Setup
-              </button>
-            </div>
-          )}
-
+        {/* Page Container */}
+        <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 p-4 sm:p-7">
           {/* Toast */}
           {toast && (
             <div
-              className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-xs ${
+              className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-xs font-medium shadow-sm ${
                 toast.type === "success"
                   ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                   : toast.type === "error"
@@ -801,14 +894,14 @@ export default function DashboardClient({
                 {toast.mailtoUrl && (
                   <a
                     href={toast.mailtoUrl}
-                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 font-medium text-white hover:bg-indigo-700"
+                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1 font-semibold text-white hover:bg-indigo-700"
                   >
                     Buka Email <ExternalLink className="h-3 w-3" />
                   </a>
                 )}
                 <button
                   onClick={() => setToast(null)}
-                  className="rounded p-0.5 hover:bg-black/5"
+                  className="rounded-lg p-1 hover:bg-black/5"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -816,48 +909,96 @@ export default function DashboardClient({
             </div>
           )}
 
-          {/* TAB 1: OVERVIEW / DASHBOARD */}
+          {/* TAB 1: DASHBOARD OVERVIEW */}
           {activeTab === "overview" && (
-            <div className="space-y-5">
-              {/* KPI Grid */}
-              <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-slate-500">
-                      Total PO
-                    </span>
-                    <div className="rounded-lg bg-slate-100 p-2 text-slate-600">
-                      <FileText className="h-4 w-4" />
+            <div className="space-y-6">
+              {/* Hero Welcome Banner */}
+              <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0F172A] via-[#172042] to-[#231B52] p-6 text-white shadow-lg shadow-indigo-950/15 sm:p-7">
+                <div className="pointer-events-none absolute -right-12 -top-12 h-56 w-56 rounded-full bg-indigo-500/25 blur-3xl" />
+                <div className="pointer-events-none absolute -bottom-16 left-1/3 h-48 w-48 rounded-full bg-violet-500/20 blur-3xl" />
+
+                <div className="relative z-10 flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+                  <div className="space-y-1.5">
+                    <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-medium text-indigo-200 backdrop-blur-sm">
+                      <Calendar className="h-3 w-3" />
+                      {formatFullTodayID()}
+                    </div>
+                    <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
+                      Halo, {user.displayName}
+                    </h2>
+                    <p className="max-w-lg text-xs leading-relaxed text-slate-300 sm:text-sm">
+                      {stats.needFollowUp > 0
+                        ? `Ada ${stats.needFollowUp} PO outstanding yang perlu di-follow up hari ini karena sudah mendekati atau melewati ETA.`
+                        : "Semua PO berjalan lancar! Tidak ada PO outstanding yang melewati jadwal ETA hari ini."}
+                    </p>
+                  </div>
+
+                  {/* RI Completion Progress Widget */}
+                  <div className="w-full rounded-2xl border border-white/10 bg-white/[0.06] p-4 backdrop-blur-md lg:w-72">
+                    <div className="flex items-end justify-between">
+                      <div>
+                        <p className="text-[11px] font-medium text-slate-300">
+                          Progress Input RI
+                        </p>
+                        <p className="mt-0.5 text-2xl font-bold text-white">
+                          {stats.completionPct}%
+                        </p>
+                      </div>
+                      <span className="rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
+                        {stats.received}/{stats.total} Selesai
+                      </span>
+                    </div>
+                    <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-indigo-400 via-violet-400 to-emerald-400 transition-all duration-500"
+                        style={{ width: `${stats.completionPct}%` }}
+                      />
                     </div>
                   </div>
-                  <p className="mt-3 text-2xl font-bold text-slate-900">
+                </div>
+              </section>
+
+              {/* 4 Elevated KPI Cards */}
+              <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                <button
+                  onClick={() => {
+                    setFilter("all");
+                    setActiveTab("pos");
+                  }}
+                  className="group rounded-2xl border border-slate-200/80 bg-white p-5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_20px_-12px_rgba(15,23,42,0.08)] transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
+                      <FileText className="h-5 w-5" />
+                    </div>
+                    <ArrowUpRight className="h-4 w-4 text-slate-300 transition group-hover:text-slate-600" />
+                  </div>
+                  <p className="mt-4 text-2xl font-bold tracking-tight text-slate-900">
                     {stats.total}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-slate-500">
-                    Semua PO tercatat
+                  <p className="mt-0.5 text-xs font-medium text-slate-500">
+                    Total PO Tercatat
                   </p>
-                </div>
+                </button>
 
                 <button
                   onClick={() => {
                     setFilter("outstanding");
                     setActiveTab("pos");
                   }}
-                  className="rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-2xs transition hover:border-indigo-300"
+                  className="group rounded-2xl border border-slate-200/80 bg-white p-5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_20px_-12px_rgba(15,23,42,0.08)] transition hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-md"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-slate-500">
-                      Outstanding
-                    </span>
-                    <div className="rounded-lg bg-indigo-50 p-2 text-indigo-600">
-                      <Clock className="h-4 w-4" />
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+                      <Clock className="h-5 w-5" />
                     </div>
+                    <ArrowUpRight className="h-4 w-4 text-slate-300 transition group-hover:text-indigo-600" />
                   </div>
-                  <p className="mt-3 text-2xl font-bold text-indigo-600">
+                  <p className="mt-4 text-2xl font-bold tracking-tight text-indigo-600">
                     {stats.outstanding}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-slate-500">
-                    Belum input RI
+                  <p className="mt-0.5 text-xs font-medium text-slate-500">
+                    Outstanding (Belum RI)
                   </p>
                 </button>
 
@@ -866,21 +1007,19 @@ export default function DashboardClient({
                     setFilter("overdue");
                     setActiveTab("pos");
                   }}
-                  className="rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-2xs transition hover:border-rose-300"
+                  className="group rounded-2xl border border-slate-200/80 bg-white p-5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_20px_-12px_rgba(15,23,42,0.08)] transition hover:-translate-y-0.5 hover:border-rose-300 hover:shadow-md"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-slate-500">
-                      Perlu Follow-up
-                    </span>
-                    <div className="rounded-lg bg-rose-50 p-2 text-rose-600">
-                      <AlertTriangle className="h-4 w-4" />
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
+                      <AlertTriangle className="h-5 w-5" />
                     </div>
+                    <ArrowUpRight className="h-4 w-4 text-slate-300 transition group-hover:text-rose-600" />
                   </div>
-                  <p className="mt-3 text-2xl font-bold text-rose-600">
-                    {stats.overdue}
+                  <p className="mt-4 text-2xl font-bold tracking-tight text-rose-600">
+                    {stats.needFollowUp}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-slate-500">
-                    Lewat / ETA hari ini
+                  <p className="mt-0.5 text-xs font-medium text-slate-500">
+                    Perlu Follow-up
                   </p>
                 </button>
 
@@ -889,36 +1028,97 @@ export default function DashboardClient({
                     setFilter("received");
                     setActiveTab("pos");
                   }}
-                  className="rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-2xs transition hover:border-emerald-300"
+                  className="group rounded-2xl border border-slate-200/80 bg-white p-5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_20px_-12px_rgba(15,23,42,0.08)] transition hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-md"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-slate-500">
-                      Sudah Input RI
-                    </span>
-                    <div className="rounded-lg bg-emerald-50 p-2 text-emerald-600">
-                      <CheckCircle2 className="h-4 w-4" />
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                      <CheckCircle2 className="h-5 w-5" />
                     </div>
+                    <ArrowUpRight className="h-4 w-4 text-slate-300 transition group-hover:text-emerald-600" />
                   </div>
-                  <p className="mt-3 text-2xl font-bold text-emerald-600">
+                  <p className="mt-4 text-2xl font-bold tracking-tight text-emerald-600">
                     {stats.received}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-slate-500">
-                    Selesai diterima
+                  <p className="mt-0.5 text-xs font-medium text-slate-500">
+                    Sudah Input RI
                   </p>
                 </button>
               </section>
 
-              {/* Two Column Overview */}
-              <section className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-                {/* Urgent PO List */}
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-2">
-                  <div className="mb-4 flex items-center justify-between">
+              {/* Visual Distribution Bar */}
+              {stats.total > 0 && (
+                <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                      Distribusi Status PO
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-4 text-[11px] font-medium text-slate-600">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+                        Sudah RI ({stats.received})
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-full bg-indigo-500" />
+                        On-Track ({stats.onTrack})
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
+                        ETA Hari Ini ({stats.dueToday})
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
+                        Telat ({stats.overdue})
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-100">
+                    {stats.received > 0 && (
+                      <div
+                        className="bg-emerald-500 transition-all"
+                        style={{
+                          width: `${(stats.received / stats.total) * 100}%`,
+                        }}
+                      />
+                    )}
+                    {stats.onTrack > 0 && (
+                      <div
+                        className="bg-indigo-500 transition-all"
+                        style={{
+                          width: `${(stats.onTrack / stats.total) * 100}%`,
+                        }}
+                      />
+                    )}
+                    {stats.dueToday > 0 && (
+                      <div
+                        className="bg-amber-400 transition-all"
+                        style={{
+                          width: `${(stats.dueToday / stats.total) * 100}%`,
+                        }}
+                      />
+                    )}
+                    {stats.overdue > 0 && (
+                      <div
+                        className="bg-rose-500 transition-all"
+                        style={{
+                          width: `${(stats.overdue / stats.total) * 100}%`,
+                        }}
+                      />
+                    )}
+                  </div>
+                </section>
+              )}
+
+              {/* Priority Follow-up & Activity Grid */}
+              <section className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                {/* Urgent List */}
+                <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.06)] sm:p-6 lg:col-span-2">
+                  <div className="mb-5 flex items-center justify-between">
                     <div>
-                      <h2 className="text-sm font-semibold text-slate-900">
-                        Prioritas Follow-up Hari Ini
+                      <h2 className="text-base font-bold text-slate-900">
+                        Prioritas Follow-up
                       </h2>
                       <p className="text-xs text-slate-500">
-                        PO yang sudah jatuh tempo ETA tapi belum input RI
+                        PO outstanding dengan ETA hari ini atau sudah terlewat
                       </p>
                     </div>
                     <button
@@ -926,57 +1126,94 @@ export default function DashboardClient({
                         setFilter("overdue");
                         setActiveTab("pos");
                       }}
-                      className="text-xs font-medium text-indigo-600 hover:text-indigo-700"
+                      className="inline-flex items-center gap-1 rounded-xl bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
                     >
-                      Lihat semua &rarr;
+                      Lihat Semua
+                      <ArrowUpRight className="h-3.5 w-3.5" />
                     </button>
                   </div>
 
                   {urgentPOs.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-xs text-slate-500">
-                      Semua aman! Tidak ada PO outstanding yang melewati ETA hari ini.
+                    <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 py-10 text-center">
+                      <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-500" />
+                      <p className="mt-2 text-sm font-semibold text-slate-700">
+                        Semua PO terkendali!
+                      </p>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        Tidak ada PO outstanding yang melewati ETA hari ini.
+                      </p>
                     </div>
                   ) : (
-                    <div className="space-y-2.5">
+                    <div className="space-y-3">
                       {urgentPOs.map((po) => {
                         const isBusy = busyId === po.id;
+                        const isOverdue = po.eta_date < todayYMD;
+                        const waUrl = buildWhatsAppUrl(po);
                         return (
                           <div
                             key={po.id}
-                            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5"
+                            className={`relative overflow-hidden rounded-2xl border bg-white p-4 transition hover:shadow-sm ${
+                              isOverdue
+                                ? "border-rose-200/90"
+                                : "border-amber-200/90"
+                            }`}
                           >
-                            <div>
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-mono text-xs font-bold text-slate-900">
-                                  {po.po_number}
-                                </span>
-                                {renderStatusBadge(po)}
+                            <span
+                              className={`absolute inset-y-0 left-0 w-1 ${
+                                isOverdue ? "bg-rose-500" : "bg-amber-400"
+                              }`}
+                            />
+                            <div className="flex flex-wrap items-center justify-between gap-3 pl-2">
+                              <div className="flex items-start gap-3">
+                                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-xs font-bold text-slate-700">
+                                  {getInitials(po.supplier_name)}
+                                </div>
+                                <div>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-900">
+                                      {po.po_number}
+                                    </span>
+                                    {renderStatusBadge(po)}
+                                  </div>
+                                  <p className="mt-1 text-sm font-semibold text-slate-900">
+                                    {po.supplier_name}
+                                  </p>
+                                  <p className="text-xs text-slate-500">
+                                    ETA {formatDateID(po.eta_date)} &middot;{" "}
+                                    {po.supplier_email}
+                                  </p>
+                                </div>
                               </div>
-                              <p className="mt-1 text-sm font-medium text-slate-800">
-                                {po.supplier_name}
-                              </p>
-                              <p className="text-xs text-slate-500">
-                                ETA: {formatDateID(po.eta_date)} &middot;{" "}
-                                {po.supplier_email}
-                              </p>
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                onClick={() => handleSendReminder(po)}
-                                disabled={isBusy}
-                                className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
-                              >
-                                <Mail className="h-3.5 w-3.5" />
-                                Email
-                              </button>
-                              <button
-                                onClick={() => handleToggleRI(po)}
-                                disabled={isBusy}
-                                className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
-                              >
-                                <CheckCircle2 className="h-3.5 w-3.5" />
-                                Input RI
-                              </button>
+
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  onClick={() => handleSendReminder(po)}
+                                  disabled={isBusy}
+                                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
+                                >
+                                  <Mail className="h-3.5 w-3.5" />
+                                  Email
+                                </button>
+                                {waUrl && (
+                                  <a
+                                    href={waUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100"
+                                  >
+                                    <MessageCircle className="h-3.5 w-3.5" />
+                                    WA
+                                  </a>
+                                )}
+                                <button
+                                  onClick={() => handleToggleRI(po)}
+                                  disabled={isBusy}
+                                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-emerald-700 disabled:opacity-50"
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  Sudah RI
+                                </button>
+                              </div>
                             </div>
                           </div>
                         );
@@ -985,60 +1222,54 @@ export default function DashboardClient({
                   )}
                 </div>
 
-                {/* Recent Activity */}
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-                  <div className="mb-4 flex items-center justify-between">
-                    <h2 className="text-sm font-semibold text-slate-900">
-                      Aktivitas Pengingat
+                {/* Timeline Activity Feed */}
+                <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.06)] sm:p-6">
+                  <div className="mb-5 flex items-center justify-between">
+                    <h2 className="text-base font-bold text-slate-900">
+                      Log Pengingat
                     </h2>
                     <button
                       onClick={() => setActiveTab("reminders")}
-                      className="text-xs font-medium text-indigo-600 hover:text-indigo-700"
+                      className="text-xs font-semibold text-indigo-600 hover:text-indigo-700"
                     >
-                      Detail
+                      Semua
                     </button>
                   </div>
 
                   {logs.length === 0 ? (
-                    <p className="text-xs text-slate-500">
-                      Belum ada riwayat email pengingat yang dikirim.
-                    </p>
+                    <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-8 text-center">
+                      <BellRing className="mx-auto h-6 w-6 text-slate-300" />
+                      <p className="mt-2 text-xs font-medium text-slate-500">
+                        Belum ada email pengingat dikirim.
+                      </p>
+                    </div>
                   ) : (
-                    <ul className="space-y-3">
-                      {logs.slice(0, 5).map((log) => (
-                        <li
-                          key={log.id}
-                          className="border-b border-slate-100 pb-2.5 last:border-0 last:pb-0"
-                        >
+                    <div className="relative space-y-4 before:absolute before:bottom-2 before:left-[7px] before:top-2 before:w-px before:bg-slate-200">
+                      {logs.slice(0, 6).map((log) => (
+                        <div key={log.id} className="relative pl-6">
+                          <span
+                            className={`absolute left-0 top-1.5 h-3.5 w-3.5 rounded-full border-2 border-white ${
+                              log.status === "sent"
+                                ? "bg-emerald-500"
+                                : log.status === "simulated"
+                                ? "bg-amber-400"
+                                : "bg-rose-500"
+                            }`}
+                          />
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-mono text-xs font-semibold text-slate-800">
                               {log.po_number}
                             </span>
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                                log.status === "sent"
-                                  ? "bg-emerald-50 text-emerald-700"
-                                  : log.status === "simulated"
-                                  ? "bg-amber-50 text-amber-700"
-                                  : "bg-rose-50 text-rose-700"
-                              }`}
-                            >
-                              {log.status === "sent"
-                                ? "Terkirim"
-                                : log.status === "simulated"
-                                ? "Simulasi"
-                                : "Gagal"}
+                            <span className="text-[10px] text-slate-400">
+                              {formatDateTimeID(log.sent_at)}
                             </span>
                           </div>
                           <p className="mt-0.5 truncate text-[11px] text-slate-500">
                             {log.supplier_email}
                           </p>
-                          <p className="text-[10px] text-slate-400">
-                            {formatDateTimeID(log.sent_at)}
-                          </p>
-                        </li>
+                        </div>
                       ))}
-                    </ul>
+                    </div>
                   )}
                 </div>
               </section>
@@ -1048,12 +1279,12 @@ export default function DashboardClient({
           {/* TAB 2: DAFTAR PO */}
           {activeTab === "pos" && (
             <div className="space-y-4">
-              <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1">
                   {(
                     [
                       ["outstanding", `Outstanding (${stats.outstanding})`],
-                      ["overdue", `Jatuh Tempo (${stats.overdue})`],
+                      ["overdue", `Jatuh Tempo (${stats.needFollowUp})`],
                       ["received", `Sudah RI (${stats.received})`],
                       ["all", `Semua (${stats.total})`],
                     ] as [FilterMode, string][]
@@ -1061,10 +1292,10 @@ export default function DashboardClient({
                     <button
                       key={key}
                       onClick={() => setFilter(key)}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                         filter === key
-                          ? "bg-slate-900 text-white"
-                          : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                          ? "bg-white text-slate-900 shadow-2xs"
+                          : "text-slate-600 hover:text-slate-900"
                       }`}
                     >
                       {label}
@@ -1073,40 +1304,40 @@ export default function DashboardClient({
                 </div>
 
                 <div className="relative w-full sm:w-72">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Cari No. PO, supplier, email..."
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs text-slate-900 outline-none focus:border-indigo-500 focus:bg-white"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-3 text-xs text-slate-900 outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
                   />
                 </div>
               </div>
 
               {filteredPOs.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-300 bg-white py-12 text-center">
-                  <p className="text-sm font-medium text-slate-700">
+                <div className="rounded-3xl border border-dashed border-slate-300 bg-white py-14 text-center">
+                  <p className="text-sm font-semibold text-slate-700">
                     Tidak ada PO yang cocok dengan filter ini.
                   </p>
                   <button
                     onClick={openAddModal}
-                    className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-indigo-700"
+                    className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
                   >
                     <Plus className="h-4 w-4" /> Tambah PO Baru
                   </button>
                 </div>
               ) : (
-                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
+                <div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.06)]">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
-                      <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      <thead className="border-b border-slate-200/80 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                         <tr>
-                          <th className="px-4 py-3">No. PO &amp; Barang</th>
-                          <th className="px-4 py-3">Supplier</th>
-                          <th className="px-4 py-3">ETA</th>
-                          <th className="px-4 py-3">Status RI</th>
-                          <th className="px-4 py-3 text-right">Aksi</th>
+                          <th className="px-5 py-3.5">No. PO &amp; Catatan</th>
+                          <th className="px-5 py-3.5">Supplier</th>
+                          <th className="px-5 py-3.5">Estimasi (ETA)</th>
+                          <th className="px-5 py-3.5">Status RI</th>
+                          <th className="px-5 py-3.5 text-right">Aksi</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -1117,48 +1348,54 @@ export default function DashboardClient({
                           return (
                             <tr
                               key={po.id}
-                              className="transition hover:bg-slate-50/80"
+                              className="transition hover:bg-slate-50/90"
                             >
-                              <td className="px-4 py-3.5 align-top">
-                                <p className="font-mono text-xs font-semibold text-slate-900">
+                              <td className="px-5 py-4 align-top">
+                                <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-900">
                                   {po.po_number}
-                                </p>
+                                </span>
                                 {po.item_summary && (
-                                  <p className="mt-0.5 max-w-xs text-[11px] text-slate-500">
+                                  <p className="mt-1.5 max-w-xs text-[11px] leading-relaxed text-slate-500">
                                     {po.item_summary}
                                   </p>
                                 )}
                               </td>
-                              <td className="px-4 py-3.5 align-top">
-                                <p className="font-medium text-slate-800">
-                                  {po.supplier_name}
-                                </p>
-                                <p className="text-[11px] text-slate-500">
-                                  {po.supplier_email}
-                                </p>
+                              <td className="px-5 py-4 align-top">
+                                <div className="flex items-center gap-2.5">
+                                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-[11px] font-bold text-indigo-700">
+                                    {getInitials(po.supplier_name)}
+                                  </div>
+                                  <div>
+                                    <p className="font-semibold text-slate-900">
+                                      {po.supplier_name}
+                                    </p>
+                                    <p className="text-[11px] text-slate-500">
+                                      {po.supplier_email}
+                                    </p>
+                                  </div>
+                                </div>
                               </td>
-                              <td className="whitespace-nowrap px-4 py-3.5 align-top">
-                                <span className="inline-flex items-center gap-1 font-medium text-slate-700">
+                              <td className="whitespace-nowrap px-5 py-4 align-top">
+                                <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
                                   <Calendar className="h-3.5 w-3.5 text-slate-400" />
                                   {formatDateID(po.eta_date)}
                                 </span>
                                 {po.last_reminded_at && (
-                                  <p className="mt-0.5 text-[10px] text-slate-400">
-                                    Reminder: {po.reminder_count}x
+                                  <p className="mt-1 text-[10px] text-slate-400">
+                                    Diingatkan {po.reminder_count}x
                                   </p>
                                 )}
                               </td>
-                              <td className="whitespace-nowrap px-4 py-3.5 align-top">
+                              <td className="whitespace-nowrap px-5 py-4 align-top">
                                 {renderStatusBadge(po)}
                               </td>
-                              <td className="px-4 py-3.5 align-top text-right">
+                              <td className="px-5 py-4 align-top text-right">
                                 <div className="flex flex-wrap items-center justify-end gap-1.5">
                                   {!isReceived && (
                                     <button
                                       onClick={() => handleSendReminder(po)}
                                       disabled={isBusy}
-                                      className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
-                                      title="Kirim Email Pengingat"
+                                      className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
                                     >
                                       <Mail className="h-3.5 w-3.5" />
                                       Email
@@ -1169,7 +1406,7 @@ export default function DashboardClient({
                                       href={waUrl}
                                       target="_blank"
                                       rel="noreferrer"
-                                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100"
+                                      className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-100"
                                     >
                                       <MessageCircle className="h-3.5 w-3.5" />
                                       WA
@@ -1178,7 +1415,7 @@ export default function DashboardClient({
                                   <button
                                     onClick={() => handleToggleRI(po)}
                                     disabled={isBusy}
-                                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium disabled:opacity-50 ${
+                                    className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition disabled:opacity-50 ${
                                       isReceived
                                         ? "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                                         : "bg-emerald-600 text-white hover:bg-emerald-700"
@@ -1198,18 +1435,18 @@ export default function DashboardClient({
                                   </button>
                                   <button
                                     onClick={() => openEditModal(po)}
-                                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                                    title="Edit"
+                                    className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                                    title="Edit PO"
                                   >
-                                    <Edit3 className="h-3.5 w-3.5" />
+                                    <Edit3 className="h-4 w-4" />
                                   </button>
                                   <button
                                     onClick={() => handleDeletePO(po)}
                                     disabled={isBusy}
-                                    className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                                    title="Hapus"
+                                    className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                                    title="Hapus PO"
                                   >
-                                    <Trash2 className="h-3.5 w-3.5" />
+                                    <Trash2 className="h-4 w-4" />
                                   </button>
                                 </div>
                               </td>
@@ -1227,112 +1464,160 @@ export default function DashboardClient({
           {/* TAB 3: SUPPLIER */}
           {activeTab === "suppliers" && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {suppliers.map((sup) => (
-                <div
-                  key={sup.name}
-                  className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs"
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-                        <Building2 className="h-4 w-4" />
+              {suppliers.map((sup) => {
+                const donePct =
+                  sup.totalPO > 0
+                    ? Math.round((sup.receivedPO / sup.totalPO) * 100)
+                    : 0;
+                return (
+                  <div
+                    key={sup.name}
+                    className="flex flex-col justify-between rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_20px_-12px_rgba(15,23,42,0.08)] transition hover:-translate-y-0.5 hover:shadow-md"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-xs font-bold text-white shadow-sm">
+                          {getInitials(sup.name)}
+                        </div>
+                        {sup.overduePO > 0 ? (
+                          <span className="rounded-full bg-rose-50 px-2.5 py-1 text-[10px] font-semibold text-rose-700 ring-1 ring-inset ring-rose-200">
+                            {sup.overduePO} Jatuh Tempo
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
+                            Aman
+                          </span>
+                        )}
                       </div>
-                      {sup.overduePO > 0 && (
-                        <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-medium text-rose-700">
-                          {sup.overduePO} Telat
-                        </span>
+                      <h3 className="mt-4 text-sm font-bold text-slate-900">
+                        {sup.name}
+                      </h3>
+                      <p className="mt-1 truncate text-xs text-slate-500">
+                        {sup.email}
+                      </p>
+                      {sup.phone && (
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          WA: {sup.phone}
+                        </p>
                       )}
                     </div>
-                    <h3 className="mt-3 text-sm font-semibold text-slate-900">
-                      {sup.name}
-                    </h3>
-                    <p className="mt-0.5 text-xs text-slate-500">{sup.email}</p>
-                    {sup.phone && (
-                      <p className="text-xs text-slate-500">WA: {sup.phone}</p>
-                    )}
-                  </div>
 
-                  <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs">
-                    <span className="text-slate-500">
-                      Total PO:{" "}
-                      <strong className="text-slate-900">{sup.totalPO}</strong>
-                    </span>
-                    <span className="text-slate-500">
-                      Outstanding:{" "}
-                      <strong className="text-indigo-600">
-                        {sup.outstandingPO}
-                      </strong>
-                    </span>
+                    <div className="mt-5 space-y-2 border-t border-slate-100 pt-4">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-slate-500">
+                          Selesai RI ({sup.receivedPO}/{sup.totalPO})
+                        </span>
+                        <span className="font-semibold text-indigo-600">
+                          {sup.outstandingPO} Outstanding
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                        <div
+                          className="h-full rounded-full bg-emerald-500"
+                          style={{ width: `${donePct}%` }}
+                        />
+                      </div>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
           {/* TAB 4: PENGINGAT EMAIL */}
           {activeTab === "reminders" && (
-            <div className="space-y-5">
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                <div className="flex flex-col justify-between rounded-3xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
                   <div>
-                    <h2 className="text-sm font-semibold text-slate-900">
-                      Pengiriman Email Pengingat Otomatis
+                    <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-semibold text-indigo-700">
+                      <BellRing className="h-3.5 w-3.5" />
+                      Jadwal Otomatis: Setiap Hari 09.00 WIB
+                    </div>
+                    <h2 className="mt-3 text-base font-bold text-slate-900">
+                      Pengingat Email ke Supplier
                     </h2>
-                    <p className="mt-0.5 text-xs text-slate-500">
-                      Email dikirim ke <strong>Email Supplier</strong>{" "}
+                    <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
+                      Sistem mengecek otomatis setiap pagi semua PO yang masih{" "}
+                      <strong>Outstanding</strong> dan sudah melewati ETA, lalu
+                      mengirim email follow-up ke{" "}
+                      <strong>Email Supplier</strong>
                       {notifyEmail
-                        ? `dan di-CC ke ${notifyEmail}`
-                        : "(bisa ditambah CC ke email kamu via NOTIFY_EMAIL)"}
-                      . Jadwal otomatis berjalan setiap hari pukul 09.00 WIB.
+                        ? ` (CC ke ${notifyEmail}).`
+                        : " (bisa ditambah CC ke email kamu via NOTIFY_EMAIL)."}
                     </p>
                   </div>
-                  <button
-                    onClick={handleRunOverdueCheck}
-                    disabled={checkingAll}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-                  >
-                    <RefreshCw
-                      className={`h-3.5 w-3.5 ${
-                        checkingAll ? "animate-spin" : ""
-                      }`}
-                    />
-                    Jalankan Cek Sekarang
-                  </button>
+                  <div className="mt-5">
+                    <button
+                      onClick={handleRunOverdueCheck}
+                      disabled={checkingAll}
+                      className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm shadow-indigo-500/25 transition hover:from-indigo-500 hover:to-violet-500 disabled:opacity-60"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${
+                          checkingAll ? "animate-spin" : ""
+                        }`}
+                      />
+                      Jalankan Cek Jatuh Tempo Sekarang
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live Email Template Preview */}
+                <div className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Preview Template Email
+                  </p>
+                  <div className="mt-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-700">
+                    <p className="font-semibold text-slate-900">
+                      Subject: Follow Up Kedatangan PO HEI20263768 - CV.
+                      PROHITECH
+                    </p>
+                    <p className="mt-2 whitespace-pre-line leading-relaxed text-slate-600">
+                      Halo Tim CV. PROHITECH,{"\n\n"}Izin follow up untuk
+                      pesanan PO HEI20263768 yang belum tercatat masuk
+                      (Receiving Input / masih outstanding). Mohon bantuannya
+                      untuk update jadwal kedatangan atau nomor resi pengiriman
+                      terbaru ya. Terima kasih banyak.
+                    </p>
+                  </div>
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-                <h3 className="mb-3 text-sm font-semibold text-slate-900">
-                  Riwayat Pengiriman
-                </h3>
+              <div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                <div className="border-b border-slate-100 px-6 py-4">
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Riwayat Pengiriman Email
+                  </h3>
+                </div>
                 {logs.length === 0 ? (
-                  <p className="text-xs text-slate-500">
+                  <p className="px-6 py-8 text-center text-xs text-slate-500">
                     Belum ada email pengingat yang tercatat.
                   </p>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
-                      <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase text-slate-500">
+                      <thead className="border-b border-slate-200/80 bg-slate-50/80 text-[11px] font-semibold uppercase text-slate-500">
                         <tr>
-                          <th className="px-3 py-2.5">PO</th>
-                          <th className="px-3 py-2.5">Tujuan Supplier</th>
-                          <th className="px-3 py-2.5">Status</th>
-                          <th className="px-3 py-2.5">Keterangan</th>
-                          <th className="px-3 py-2.5 text-right">Waktu</th>
+                          <th className="px-5 py-3">No. PO</th>
+                          <th className="px-5 py-3">Tujuan Supplier</th>
+                          <th className="px-5 py-3">Status</th>
+                          <th className="px-5 py-3">Keterangan</th>
+                          <th className="px-5 py-3 text-right">Waktu</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {logs.map((log) => (
-                          <tr key={log.id}>
-                            <td className="px-3 py-2.5 font-mono font-semibold text-slate-800">
+                          <tr key={log.id} className="hover:bg-slate-50/60">
+                            <td className="px-5 py-3.5 font-mono font-semibold text-slate-800">
                               {log.po_number}
                             </td>
-                            <td className="px-3 py-2.5 text-slate-600">
+                            <td className="px-5 py-3.5 text-slate-600">
                               {log.supplier_email}
                             </td>
-                            <td className="px-3 py-2.5">
+                            <td className="px-5 py-3.5">
                               <span
-                                className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
                                   log.status === "sent"
                                     ? "bg-emerald-50 text-emerald-700"
                                     : log.status === "simulated"
@@ -1347,10 +1632,10 @@ export default function DashboardClient({
                                   : "Gagal"}
                               </span>
                             </td>
-                            <td className="px-3 py-2.5 text-slate-500">
+                            <td className="px-5 py-3.5 text-slate-500">
                               {log.message}
                             </td>
-                            <td className="whitespace-nowrap px-3 py-2.5 text-right text-slate-400">
+                            <td className="whitespace-nowrap px-5 py-3.5 text-right text-slate-400">
                               {formatDateTimeID(log.sent_at)}
                             </td>
                           </tr>
@@ -1365,20 +1650,27 @@ export default function DashboardClient({
 
           {/* TAB 5: PENGATURAN */}
           {activeTab === "settings" && (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+              <div className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Database className="h-4 w-4 text-indigo-600" />
-                    <h3 className="text-sm font-semibold text-slate-900">
-                      Database Supabase
-                    </h3>
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                      <Database className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">
+                        Database Supabase
+                      </h3>
+                      <p className="text-[11px] text-slate-500">
+                        Penyimpanan permanen PostgreSQL
+                      </p>
+                    </div>
                   </div>
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                    className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
                       storageMode === "supabase"
-                        ? "bg-emerald-50 text-emerald-700"
-                        : "bg-amber-50 text-amber-700"
+                        ? "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200"
+                        : "bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200"
                     }`}
                   >
                     {storageMode === "supabase"
@@ -1386,54 +1678,66 @@ export default function DashboardClient({
                       : "Belum Terhubung"}
                   </span>
                 </div>
-                <p className="mt-2 text-xs text-slate-600">
-                  Agar data PO tersimpan permanen dan tidak hilang saat server
-                  Vercel restart, masukkan{" "}
-                  <code className="rounded bg-slate-100 px-1 py-0.5">
-                    NEXT_PUBLIC_SUPABASE_URL
-                  </code>{" "}
-                  dan{" "}
-                  <code className="rounded bg-slate-100 px-1 py-0.5">
-                    SUPABASE_SERVICE_ROLE_KEY
-                  </code>{" "}
-                  di Vercel Environment Variables lalu jalankan{" "}
-                  <code className="rounded bg-slate-100 px-1 py-0.5">
-                    supabase/schema.sql
-                  </code>
-                  .
+                <p className="mt-4 text-xs leading-relaxed text-slate-600">
+                  {storageMode === "supabase"
+                    ? "Semua data Purchase Order, status RI, dan riwayat pengingat tersimpan aman dan permanen di Supabase PostgreSQL dengan Row Level Security (RLS)."
+                    : "Hubungkan NEXT_PUBLIC_SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY di Vercel Environment Variables."}
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+              <div className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Mail className="h-4 w-4 text-indigo-600" />
-                    <h3 className="text-sm font-semibold text-slate-900">
-                      Email Otomatis (Resend)
-                    </h3>
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+                      <Mail className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">
+                        Email Otomatis (Resend)
+                      </h3>
+                      <p className="text-[11px] text-slate-500">
+                        Pengiriman follow-up otomatis ke supplier
+                      </p>
+                    </div>
                   </div>
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                    className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
                       emailConfigured
-                        ? "bg-emerald-50 text-emerald-700"
-                        : "bg-amber-50 text-amber-700"
+                        ? "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200"
+                        : "bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200"
                     }`}
                   >
                     {emailConfigured ? "Aktif" : "Mode Simulasi"}
                   </span>
                 </div>
-                <p className="mt-2 text-xs text-slate-600">
-                  Masukkan{" "}
-                  <code className="rounded bg-slate-100 px-1 py-0.5">
+                <p className="mt-4 text-xs leading-relaxed text-slate-600">
+                  Tambahkan{" "}
+                  <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px]">
                     RESEND_API_KEY
                   </code>{" "}
-                  di Vercel agar email pengingat otomatis terkirim langsung ke
-                  supplier. Tambahkan{" "}
-                  <code className="rounded bg-slate-100 px-1 py-0.5">
+                  di Vercel agar email pengingat terkirim nyata ke supplier, dan{" "}
+                  <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px]">
                     NOTIFY_EMAIL
                   </code>{" "}
-                  untuk CC ke email kamu atau pacar kamu.
+                  untuk CC ke email pribadi kamu.
                 </p>
+              </div>
+
+              <div className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] lg:col-span-2">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50 text-violet-600">
+                    <ShieldCheck className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Akses 2 Akun Pribadi
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Saat ini login sebagai <strong>{user.displayName}</strong>{" "}
+                      ({user.role})
+                    </p>
+                  </div>
+                </div>
               </div>
             </div>
           )}
@@ -1442,23 +1746,28 @@ export default function DashboardClient({
 
       {/* Add / Edit Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[1px] sm:items-center sm:p-4">
-          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl sm:p-6">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-base font-semibold text-slate-900">
-                {form.id ? "Edit Data PO" : "Tambah PO dari Email"}
-              </h2>
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-6 shadow-2xl sm:rounded-3xl sm:p-7">
+            <div className="mb-5 flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  {form.id ? "Edit Data PO" : "Tambah PO Baru"}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Catat nomor PO, kontak supplier, dan estimasi kedatangan.
+                </p>
+              </div>
               <button
                 onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             {!form.id && (
-              <div className="mb-4 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
-                <label className="mb-1 flex items-center gap-1 text-xs font-medium text-indigo-800">
+              <div className="mb-5 rounded-2xl border border-indigo-100 bg-indigo-50/60 p-3.5">
+                <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-indigo-800">
                   <Sparkles className="h-3.5 w-3.5" />
                   Tempel cuplikan email supplier (opsional)
                 </label>
@@ -1468,12 +1777,12 @@ export default function DashboardClient({
                     value={emailPaste}
                     onChange={(e) => setEmailPaste(e.target.value)}
                     placeholder="Contoh: PO HEI20263768 CV. PROHITECH sales@prohitech.co.id estimasi 12/12/2026..."
-                    className="w-full rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-indigo-500"
+                    className="w-full rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs outline-none focus:border-indigo-500"
                   />
                   <button
                     type="button"
                     onClick={parseFromEmailText}
-                    className="shrink-0 rounded-lg bg-indigo-600 px-3 text-xs font-medium text-white hover:bg-indigo-700"
+                    className="shrink-0 rounded-xl bg-indigo-600 px-3.5 text-xs font-semibold text-white transition hover:bg-indigo-700"
                   >
                     Isi Otomatis
                   </button>
@@ -1481,10 +1790,10 @@ export default function DashboardClient({
               </div>
             )}
 
-            <form onSubmit={handleSavePO} className="space-y-3.5">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <form onSubmit={handleSavePO} className="space-y-4">
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                     Nomor PO *
                   </label>
                   <input
@@ -1495,11 +1804,11 @@ export default function DashboardClient({
                       setForm({ ...form, po_number: e.target.value })
                     }
                     placeholder="HEI20263768"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 font-mono text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                     Estimasi Kedatangan (ETA) *
                   </label>
                   <input
@@ -1509,13 +1818,13 @@ export default function DashboardClient({
                     onChange={(e) =>
                       setForm({ ...form, eta_date: e.target.value })
                     }
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                   Nama Supplier *
                 </label>
                 <input
@@ -1526,13 +1835,13 @@ export default function DashboardClient({
                     setForm({ ...form, supplier_name: e.target.value })
                   }
                   placeholder="CV. PROHITECH"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
                 />
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                     Email Supplier *
                   </label>
                   <input
@@ -1543,11 +1852,11 @@ export default function DashboardClient({
                       setForm({ ...form, supplier_email: e.target.value })
                     }
                     placeholder="sales@supplier.co.id"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                     No. WhatsApp (Opsional)
                   </label>
                   <input
@@ -1557,13 +1866,13 @@ export default function DashboardClient({
                       setForm({ ...form, supplier_phone: e.target.value })
                     }
                     placeholder="0812xxxxxxxx"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                   Barang / Catatan Email
                 </label>
                 <textarea
@@ -1573,13 +1882,13 @@ export default function DashboardClient({
                     setForm({ ...form, item_summary: e.target.value })
                   }
                   placeholder="Nama barang, qty, atau catatan pengiriman dari email..."
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
                 />
               </div>
 
               {form.id && (
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                     Nomor RI (jika sudah input)
                   </label>
                   <input
@@ -1589,12 +1898,20 @@ export default function DashboardClient({
                       setForm({ ...form, ri_number: e.target.value })
                     }
                     placeholder="RI-2026-xxxx"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 font-mono text-sm outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
                   />
                 </div>
               )}
 
-              <label className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-slate-700">
+              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 px-4 py-3">
+                <div>
+                  <p className="text-xs font-semibold text-slate-800">
+                    Pengingat Email Otomatis
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Kirim email ke supplier jika lewat ETA &amp; belum input RI
+                  </p>
+                </div>
                 <input
                   type="checkbox"
                   checked={form.auto_remind}
@@ -1603,21 +1920,20 @@ export default function DashboardClient({
                   }
                   className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                 />
-                Otomatis kirim email pengingat jika melewati ETA &amp; belum input RI
               </label>
 
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                  className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={savingForm}
-                  className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
+                  className="rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-5 py-2.5 text-xs font-semibold text-white shadow-sm shadow-indigo-500/25 transition hover:from-indigo-500 hover:to-violet-500 disabled:opacity-60"
                 >
                   {savingForm ? "Menyimpan..." : "Simpan PO"}
                 </button>
