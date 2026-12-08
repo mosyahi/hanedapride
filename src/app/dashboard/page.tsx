@@ -17,7 +17,7 @@ export default async function DashboardPage() {
 
   const [pos, logs] = await Promise.all([
     listPurchaseOrders(),
-    listReminderLogs(20),
+    listReminderLogs(30),
   ]);
 
   return (
@@ -26,6 +26,8 @@ export default async function DashboardPage() {
       initialPOs={pos}
       initialLogs={logs}
       storageMode={isSupabaseConfigured() ? "supabase" : "local"}
+      emailConfigured={Boolean(process.env.RESEND_API_KEY)}
+      notifyEmail={process.env.NOTIFY_EMAIL || null}
     />
   );
 }

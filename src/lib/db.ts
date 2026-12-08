@@ -44,7 +44,7 @@ function getInitialSeed(): LocalStore {
   return {
     purchase_orders: [
       {
-        id: crypto.randomUUID(),
+        id: "11111111-1111-4111-8111-111111111111",
         po_number: "HEI20263768",
         supplier_name: "CV. PROHITECH",
         supplier_email: "sales@prohitech.co.id",
@@ -62,7 +62,7 @@ function getInitialSeed(): LocalStore {
         updated_at: now,
       },
       {
-        id: crypto.randomUUID(),
+        id: "22222222-2222-4222-8222-222222222222",
         po_number: "HEI20263775",
         supplier_name: "PT. SINAR MAKMUR JAYA",
         supplier_email: "order@sinarmakmur.co.id",
@@ -80,7 +80,7 @@ function getInitialSeed(): LocalStore {
         updated_at: now,
       },
       {
-        id: crypto.randomUUID(),
+        id: "33333333-3333-4333-8333-333333333333",
         po_number: "HEI20263751",
         supplier_name: "CV. KARYA TEKNIK",
         supplier_email: "admin@karyateknik.id",
