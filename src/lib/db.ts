@@ -10,20 +10,31 @@ interface LocalStore {
 }
 
 export function isSupabaseConfigured(): boolean {
-  return Boolean(
-    process.env.NEXT_PUBLIC_SUPABASE_URL &&
-      process.env.SUPABASE_SERVICE_ROLE_KEY
-  );
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const anonWithSecret =
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY && process.env.POTRACK_DB_SECRET;
+  return Boolean(url && (serviceKey || anonWithSecret));
 }
 
 function getSupabaseAdmin(): SupabaseClient {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (serviceKey) {
+    return createClient(url, serviceKey, {
       auth: { persistSession: false, autoRefreshToken: false },
-    }
-  );
+    });
+  }
+
+  return createClient(url, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      headers: {
+        "x-potrack-secret": process.env.POTRACK_DB_SECRET!,
+      },
+    },
+  });
 }
 
 function getLocalStorePath(): string {
