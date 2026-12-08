@@ -1,0 +1,31 @@
+import { redirect } from "next/navigation";
+import { getSession } from "@/lib/auth";
+import {
+  isSupabaseConfigured,
+  listPurchaseOrders,
+  listReminderLogs,
+} from "@/lib/db";
+import DashboardClient from "@/components/DashboardClient";
+
+export const dynamic = "force-dynamic";
+
+export default async function DashboardPage() {
+  const session = await getSession();
+  if (!session) {
+    redirect("/");
+  }
+
+  const [pos, logs] = await Promise.all([
+    listPurchaseOrders(),
+    listReminderLogs(20),
+  ]);
+
+  return (
+    <DashboardClient
+      user={session}
+      initialPOs={pos}
+      initialLogs={logs}
+      storageMode={isSupabaseConfigured() ? "supabase" : "local"}
+    />
+  );
+}

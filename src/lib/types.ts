@@ -1,0 +1,38 @@
+export type RIStatus = "outstanding" | "received";
+
+export interface PurchaseOrder {
+  id: string;
+  po_number: string;
+  supplier_name: string;
+  supplier_email: string;
+  supplier_phone: string | null;
+  item_summary: string;
+  eta_date: string; // YYYY-MM-DD
+  ri_status: RIStatus;
+  ri_number: string | null;
+  ri_input_at: string | null;
+  last_reminded_at: string | null;
+  reminder_count: number;
+  auto_remind: boolean;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReminderLog {
+  id: string;
+  po_id: string;
+  po_number: string;
+  supplier_name: string;
+  supplier_email: string;
+  status: "sent" | "simulated" | "failed";
+  trigger_type: "manual" | "cron";
+  message: string;
+  sent_at: string;
+}
+
+export interface SessionUser {
+  username: string;
+  displayName: string;
+  role: string;
+}
