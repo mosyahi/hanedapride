@@ -1,5 +1,5 @@
 import * as XLSX from "xlsx";
-import type { ParsedExcelPO, PurchaseOrder } from "./types";
+import type { ParsedExcelPO, POItemDetail, PurchaseOrder } from "./types";
 
 export interface ExcelParseReport {
   filesProcessed: number;
@@ -201,6 +201,7 @@ export async function parsePurchaseExcelFiles(
       supplier_name: string;
       project_info: string;
       parts: string[];
+      items: POItemDetail[];
       eta_date: string | null;
       process_date: string | null;
       total_amount: number;
@@ -460,12 +461,27 @@ export async function parsePurchaseExcelFiles(
 
         const qtyText =
           qtyOrdered > 0 && qtyOrdered !== outstandingQty
-            ? `Out: ${outstandingQty}/${qtyOrdered}${unit ? ` ${unit}` : ""}`
-            : `Out: ${outstandingQty}${unit ? ` ${unit}` : ""}`;
+            ? `${outstandingQty}/${qtyOrdered}${unit ? ` ${unit}` : ""}`
+            : `${outstandingQty}${unit ? ` ${unit}` : ""}`;
 
-        const partLabel = `${partTitle} (${qtyText}${
-          matNo ? ` · ${matNo}` : ""
-        })`;
+        const partLabel = `${partTitle} (${qtyText})`;
+        const makerVal =
+          colMap.maker >= 0 ? String(row[colMap.maker] ?? "").trim() : "";
+        const statusVal =
+          colMap.status >= 0 ? String(row[colMap.status] ?? "").trim() : "";
+
+        const itemDetail: POItemDetail = {
+          part_number: partNumber,
+          part_name: partName || partNumber,
+          maker: makerVal || undefined,
+          qty: qtyOrdered || outstandingQty,
+          unit: unit || undefined,
+          outstanding: outstandingQty,
+          price: priceVal > 0 ? Math.round(priceVal) : undefined,
+          amount: rowOutstandingAmount > 0 ? rowOutstandingAmount : undefined,
+          mat_no: matNo || undefined,
+          status: statusVal || undefined,
+        };
 
         const key = poNumber.toUpperCase();
         const existingGroup = grouped.get(key);
@@ -474,6 +490,7 @@ export async function parsePurchaseExcelFiles(
           if (existingGroup.parts.length < 15) {
             existingGroup.parts.push(partLabel);
           }
+          existingGroup.items.push(itemDetail);
           existingGroup.total_outstanding_qty += outstandingQty;
           existingGroup.total_amount += rowOutstandingAmount;
           if (matNo && !existingGroup.mat_numbers.includes(matNo)) {
@@ -491,6 +508,7 @@ export async function parsePurchaseExcelFiles(
             supplier_name: supplierRaw,
             project_info: projectInfo,
             parts: [partLabel],
+            items: [itemDetail],
             eta_date: etaParsed,
             process_date: processDateParsed,
             total_amount: rowOutstandingAmount,
@@ -514,13 +532,14 @@ export async function parsePurchaseExcelFiles(
         supplier_email: known?.email || "",
         supplier_phone: known?.phone || "",
         project_info: g.project_info,
-        item_summary: g.parts.join("; "),
+        item_summary: g.parts.join(", "),
         eta_date: g.eta_date || today,
         eta_from_excel: Boolean(g.eta_date),
         process_date: g.process_date,
         total_amount: g.total_amount,
         mat_numbers: g.mat_numbers,
-        part_count: g.parts.length,
+        items: g.items,
+        part_count: g.items.length,
         total_outstanding_qty: g.total_outstanding_qty,
         source_file: g.source_file,
       };

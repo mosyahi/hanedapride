@@ -6,6 +6,7 @@ import { getDefaultSettings } from "./emailTemplate";
 import type {
   AppSettings,
   ParsedExcelPO,
+  POItemDetail,
   PurchaseOrder,
   ReminderLog,
   RIStatus,
@@ -148,6 +149,9 @@ function normalizePO(raw: PurchaseOrder): PurchaseOrder {
     ...raw,
     project_info: raw.project_info || "",
     supplier_email: raw.supplier_email || "",
+    po_date: raw.po_date || null,
+    total_amount: Number(raw.total_amount || 0),
+    items: Array.isArray(raw.items) ? raw.items : [],
   };
 }
 
@@ -197,6 +201,9 @@ export interface CreatePOInput {
   project_info?: string;
   item_summary?: string;
   eta_date: string;
+  po_date?: string | null;
+  total_amount?: number;
+  items?: POItemDetail[];
   auto_remind?: boolean;
   created_by: string;
 }
@@ -214,6 +221,9 @@ export async function createPurchaseOrder(
     project_info: (input.project_info || "").trim(),
     item_summary: input.item_summary?.trim() || "",
     eta_date: input.eta_date,
+    po_date: input.po_date || null,
+    total_amount: Number(input.total_amount || 0),
+    items: Array.isArray(input.items) ? input.items : [],
     ri_status: "outstanding",
     ri_number: null,
     ri_input_at: null,
@@ -251,6 +261,9 @@ export interface UpdatePOInput {
   project_info?: string;
   item_summary?: string;
   eta_date?: string;
+  po_date?: string | null;
+  total_amount?: number;
+  items?: POItemDetail[];
   ri_status?: RIStatus;
   ri_number?: string | null;
   auto_remind?: boolean;
@@ -292,6 +305,9 @@ export async function updatePurchaseOrder(
         project_info: updated.project_info,
         item_summary: updated.item_summary,
         eta_date: updated.eta_date,
+        po_date: updated.po_date ?? null,
+        total_amount: Number(updated.total_amount || 0),
+        items: Array.isArray(updated.items) ? updated.items : [],
         ri_status: updated.ri_status,
         ri_number: updated.ri_number,
         ri_input_at: updated.ri_input_at,
@@ -343,6 +359,15 @@ export async function bulkUpsertPurchaseOrders(
         project_info: item.project_info.trim() || match.project_info,
         item_summary: item.item_summary.trim() || match.item_summary,
         eta_date: item.eta_date || match.eta_date,
+        po_date: item.process_date || match.po_date || null,
+        total_amount:
+          item.total_amount !== undefined
+            ? item.total_amount
+            : match.total_amount || 0,
+        items:
+          Array.isArray(item.items) && item.items.length > 0
+            ? item.items
+            : match.items || [],
         ri_status: "outstanding",
       });
       updated += 1;
@@ -355,6 +380,9 @@ export async function bulkUpsertPurchaseOrders(
         project_info: item.project_info.trim(),
         item_summary: item.item_summary.trim(),
         eta_date: item.eta_date,
+        po_date: item.process_date || null,
+        total_amount: item.total_amount || 0,
+        items: Array.isArray(item.items) ? item.items : [],
         auto_remind: true,
         created_by: createdBy,
       });

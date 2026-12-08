@@ -1,5 +1,18 @@
 export type RIStatus = "outstanding" | "received";
 
+export interface POItemDetail {
+  part_number: string;
+  part_name: string;
+  maker?: string;
+  qty: number;
+  unit?: string;
+  outstanding: number;
+  price?: number;
+  amount?: number;
+  mat_no?: string;
+  status?: string;
+}
+
 export interface PurchaseOrder {
   id: string;
   po_number: string;
@@ -9,6 +22,9 @@ export interface PurchaseOrder {
   project_info: string;
   item_summary: string;
   eta_date: string; // YYYY-MM-DD
+  po_date?: string | null; // YYYY-MM-DD (Process Date / Tanggal PO)
+  total_amount?: number;
+  items?: POItemDetail[];
   ri_status: RIStatus;
   ri_number: string | null;
   ri_input_at: string | null;
@@ -57,6 +73,7 @@ export interface ParsedExcelPO {
   process_date?: string | null;
   total_amount?: number;
   mat_numbers?: string[];
+  items?: POItemDetail[];
   part_count: number;
   total_outstanding_qty: number;
   source_file: string;

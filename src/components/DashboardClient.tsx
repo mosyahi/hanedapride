@@ -14,6 +14,7 @@ import {
   Download,
   Edit3,
   ExternalLink,
+  Eye,
   FileSpreadsheet,
   FileText,
   LayoutDashboard,
@@ -46,6 +47,7 @@ import type {
 } from "@/lib/types";
 import ImportExcelModal from "./ImportExcelModal";
 import EmailChooserModal from "./EmailChooserModal";
+import PODetailModal from "./PODetailModal";
 
 interface Props {
   user: SessionUser;
@@ -195,6 +197,7 @@ export default function DashboardClient({
   const [emailTargetPO, setEmailTargetPO] = useState<PurchaseOrder | null>(
     null
   );
+  const [detailPO, setDetailPO] = useState<PurchaseOrder | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [savingForm, setSavingForm] = useState(false);
@@ -275,8 +278,13 @@ export default function DashboardClient({
         return false;
       }
       if (q) {
+        const itemsText = Array.isArray(po.items)
+          ? po.items
+              .map((it) => `${it.part_number} ${it.part_name} ${it.mat_no || ""}`)
+              .join(" ")
+          : "";
         const hay =
-          `${po.po_number} ${po.supplier_name} ${po.supplier_email} ${po.project_info || ""} ${po.item_summary} ${po.ri_number || ""}`.toLowerCase();
+          `${po.po_number} ${po.supplier_name} ${po.supplier_email} ${po.project_info || ""} ${po.item_summary} ${itemsText} ${po.ri_number || ""}`.toLowerCase();
         return hay.includes(q);
       }
       return true;
@@ -1448,17 +1456,36 @@ export default function DashboardClient({
                               key={po.id}
                               className="transition hover:bg-slate-50/90"
                             >
-                              <td className="px-5 py-4 align-top">
-                                <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-900">
-                                  {po.po_number}
-                                </span>
+                              <td
+                                onClick={() => setDetailPO(po)}
+                                className="cursor-pointer px-5 py-3.5 align-top"
+                              >
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="inline-block rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-xs font-semibold text-slate-900">
+                                    {po.po_number}
+                                  </span>
+                                  {po.items && po.items.length > 0 && (
+                                    <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
+                                      {po.items.length} part
+                                    </span>
+                                  )}
+                                  {po.total_amount && po.total_amount > 0 ? (
+                                    <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-600">
+                                      {new Intl.NumberFormat("id-ID", {
+                                        style: "currency",
+                                        currency: "IDR",
+                                        maximumFractionDigits: 0,
+                                      }).format(po.total_amount)}
+                                    </span>
+                                  ) : null}
+                                </div>
                                 {po.project_info && (
-                                  <p className="mt-1 text-[11px] font-semibold text-blue-600">
+                                  <p className="mt-1 max-w-xs truncate text-[11px] font-medium text-blue-700">
                                     {po.project_info}
                                   </p>
                                 )}
                                 {po.item_summary && (
-                                  <p className="mt-1 max-w-xs text-[11px] leading-relaxed text-slate-500">
+                                  <p className="mt-0.5 max-w-xs truncate text-[11px] text-slate-500">
                                     {po.item_summary}
                                   </p>
                                 )}
@@ -1538,6 +1565,13 @@ export default function DashboardClient({
                                         Sudah RI
                                       </>
                                     )}
+                                  </button>
+                                  <button
+                                    onClick={() => setDetailPO(po)}
+                                    className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                                    title="Lihat detail PO"
+                                  >
+                                    <Eye className="h-4 w-4" />
                                   </button>
                                   <button
                                     onClick={() => openEditModal(po)}
@@ -1969,6 +2003,18 @@ export default function DashboardClient({
         settings={settings}
         onClose={() => setEmailTargetPO(null)}
         onLogged={refreshData}
+      />
+
+      {/* PO Detail Modal */}
+      <PODetailModal
+        po={detailPO ? pos.find((p) => p.id === detailPO.id) || detailPO : null}
+        todayYMD={todayYMD}
+        onClose={() => setDetailPO(null)}
+        onEmail={(po) => setEmailTargetPO(po)}
+        onEdit={(po) => openEditModal(po)}
+        onToggleRI={(po) => void handleToggleRI(po)}
+        waUrl={detailPO ? buildWhatsAppUrl(detailPO) : null}
+        busy={detailPO ? busyId === detailPO.id : false}
       />
 
       {/* Add / Edit PO Modal */}

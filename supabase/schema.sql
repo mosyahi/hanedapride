@@ -11,6 +11,9 @@ create table if not exists public.purchase_orders (
   supplier_phone text,
   item_summary text not null default '',
   eta_date date not null,
+  po_date date,
+  total_amount bigint not null default 0,
+  items jsonb not null default '[]'::jsonb,
   ri_status text not null default 'outstanding'
     check (ri_status in ('outstanding', 'received')),
   ri_number text,
